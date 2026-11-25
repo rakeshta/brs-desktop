@@ -16,8 +16,12 @@ import { EventEmitter } from "node:events";
 import { vi } from "vitest";
 
 export class Server extends EventEmitter {
+    /** Every server built since the last reset, so a spec can see what was advertised. */
+    static instances = [];
+
     constructor(options = {}) {
         super();
+        Server.instances.push(this);
         this.options = options;
         this._usns = {};
         this.started = false;

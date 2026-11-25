@@ -31,6 +31,7 @@ let window;
 let device;
 let ecp;
 let ssdp;
+let ssdpSerial;
 let currentApp;
 let localOnly = false;
 let ecpPort = ECP_PORT;
@@ -56,6 +57,13 @@ export function initECP() {
     device = globalThis.sharedObject.deviceInfo;
 }
 function startSSDPServer(port) {
+    // The serial number reaches the main process from the renderer after the services start; an
+    // advertisement made before that would name the device "uuid:roku:ecp:undefined", which no two
+    // simulators could tell apart. refreshSSDPIdentity() starts it once the serial is known.
+    if (!device?.serialNumber) {
+        return;
+    }
+    ssdpSerial = device.serialNumber;
     ssdp = new SSDP({
         location: { port: port, path: "/" },
         adInterval: 120000,
@@ -78,6 +86,19 @@ function stopSSDPServer() {
         ssdp.stop();
         ssdp = undefined;
     }
+    ssdpSerial = undefined;
+}
+
+/**
+ * Starts the SSDP advertisement, or restarts it, when the device's serial number is not the one it
+ * announces (see startSSDPServer). Does nothing while ECP is off or limited to this machine.
+ */
+export function refreshSSDPIdentity() {
+    if (!ecpEnabled || localOnly || ssdpSerial === device?.serialNumber) {
+        return;
+    }
+    stopSSDPServer();
+    startSSDPServer(ecpPort);
 }
 
 /**

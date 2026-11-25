@@ -32,7 +32,7 @@ import {
 } from "./settingsOptions";
 import { Client as SSDPClient } from "@lvcabral/node-ssdp";
 import { setAspectRatio } from "./window";
-import { enableECP, disableECP, isECPEnabled, setECPLocalOnly } from "../server/ecp";
+import { enableECP, disableECP, isECPEnabled, refreshSSDPIdentity, setECPLocalOnly } from "../server/ecp";
 import { enableTelnet, disableTelnet, isTelnetEnabled, setTelnetLocalOnly } from "../server/telnet";
 import { enableDebugServer, disableDebugServer, isDebugEnabled, setDebugLocalOnly } from "../server/debug";
 import {
@@ -1640,6 +1640,7 @@ ipcMain.on("deviceData", (_, payload) => {
 
 ipcMain.on("serialNumber", (_, serialNumber) => {
     globalThis.sharedObject.deviceInfo.serialNumber = serialNumber;
+    refreshSSDPIdentity();
 });
 
 ipcMain.on("externalVolumeReady", (event) => {
