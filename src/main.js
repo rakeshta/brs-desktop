@@ -452,6 +452,14 @@ function processArgv(mainWindow, startup = {}, cliArgs = argv, options = {}) {
 
 // Setup Application Window events
 function setupEvents(mainWindow) {
+    // Quit normally on a terminal's Ctrl+C or a kill, so the windows still save their state.
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+        process.once(signal, () => {
+            app.quit();
+            // A window that cancels its close (the editor hides instead) must not keep a kill from working.
+            setTimeout(() => app.exit(0), 3000).unref();
+        });
+    }
     if (isMacOS) {
         app.on("before-quit", function (evt) {
             app.quitting = true;

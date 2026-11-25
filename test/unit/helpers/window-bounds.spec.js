@@ -95,6 +95,24 @@ describe("ensureVisibleOnSomeDisplay", () => {
         expect(windowWithinBounds(rescued, PRIMARY.bounds)).toBe(true);
     });
 
+    it("pulls a window that hangs off an edge back in, keeping its size", () => {
+        screen.__setDisplays([PRIMARY]);
+        const hanging = { x: 1500, y: 600, width: 800, height: 600 };
+        expect(ensureVisibleOnSomeDisplay(hanging, DEFAULT_SIZE)).toEqual({ x: 1120, y: 440, width: 800, height: 600 });
+    });
+
+    it("shrinks a window bigger than the screen to the work area", () => {
+        screen.__setDisplays([PRIMARY]);
+        const huge = { x: 0, y: 0, width: 2500, height: 1400 };
+        expect(ensureVisibleOnSomeDisplay(huge, DEFAULT_SIZE)).toEqual({ x: 0, y: 0, width: 1920, height: 1040 });
+    });
+
+    it("moves a window straddling two displays onto the one showing most of it", () => {
+        screen.__setDisplays([PRIMARY, LEFT_OF_PRIMARY]);
+        const straddling = { x: -300, y: 100, width: 800, height: 600 };
+        expect(ensureVisibleOnSomeDisplay(straddling, DEFAULT_SIZE)).toEqual({ x: 0, y: 100, width: 800, height: 600 });
+    });
+
     it("returns the default size when it recentres", () => {
         screen.__setDisplays([PRIMARY]);
         const rescued = ensureVisibleOnSomeDisplay({ x: 9999, y: 9999, width: 300, height: 200 }, DEFAULT_SIZE);

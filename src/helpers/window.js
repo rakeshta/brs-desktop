@@ -14,6 +14,10 @@ import path from "node:path";
 const userDataDir = app.getPath("userData");
 const isMacOS = process.platform === "darwin";
 const isWindows = process.platform === "win32";
+const WINDOW_STATE_SAVE_DELAY_MS = 500;
+/** How much of a restored window must stay on a screen to be grabbed and moved back. */
+const MIN_VISIBLE_WIDTH = 120;
+const MIN_VISIBLE_HEIGHT = 30;
 
 let appHasFocus = false;
 /**
@@ -110,8 +114,20 @@ export function createWindow(name, options) {
         appHasFocus = false;
     });
     win.on("close", () => {
+        clearTimeout(saveTimer);
         saveWindowState(stateStoreFile, state, win);
     });
+    // Saved as the window moves too, so a crash or a kill keeps the last placement.
+    let saveTimer;
+    const scheduleSave = () => {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            if (!win.isDestroyed()) {
+                saveWindowState(stateStoreFile, state, win);
+            }
+        }, WINDOW_STATE_SAVE_DELAY_MS);
+    };
+    win.on("move", scheduleSave);
     // App Renderer Events
     ipcMain.on("openConsole", () => {
         openCodeEditor();
@@ -161,6 +177,7 @@ export function createWindow(name, options) {
     }
     win.on("resize", () => {
         setAspectRatio(false);
+        scheduleSave();
     });
     return win;
 }
@@ -195,6 +212,10 @@ export function setAspectRatio(changed = true) {
             window.setBounds({ width: targetWidth });
         }
     }
+}
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(value, max));
 }
 
 export function setAlwaysOnTop(enabled) {
@@ -294,16 +315,51 @@ export function ensureVisibleOnSomeDisplay(windowState, defaultSize) {
     const visible = screen.getAllDisplays().some((display) => {
         return windowWithinBounds(windowState, display.bounds);
     });
-    if (!visible) {
-        // Window is partially or fully not visible now.
-        // Reset it to safe defaults.
-        const bounds = screen.getPrimaryDisplay().bounds;
-        return Object.assign({}, defaultSize, {
-            x: (bounds.width - defaultSize.width) / 2,
-            y: (bounds.height - defaultSize.height) / 2,
+    if (visible) {
+        return windowState;
+    }
+    const display = displayOverlapping(windowState);
+    if (display) {
+        // Partly off screen, or bigger than the screen: keep the size that fits and pull it back in.
+        const area = display.workArea;
+        const width = Math.min(windowState.width, area.width);
+        const height = Math.min(windowState.height, area.height);
+        return Object.assign({}, windowState, {
+            width,
+            height,
+            x: clamp(windowState.x, area.x, area.x + area.width - width),
+            y: clamp(windowState.y, area.y, area.y + area.height - height),
         });
     }
-    return windowState;
+    // Not grabbable on any display (e.g. its monitor was unplugged): reset it to safe defaults.
+    const bounds = screen.getPrimaryDisplay().bounds;
+    return Object.assign({}, defaultSize, {
+        x: (bounds.width - defaultSize.width) / 2,
+        y: (bounds.height - defaultSize.height) / 2,
+    });
+}
+
+/**
+ * The display a window overlaps most, if enough of it shows there to be grabbed.
+ * @param {{x: number, y: number, width: number, height: number}} rect - Window bounds
+ * @returns {Electron.Display | undefined}
+ */
+function displayOverlapping(rect) {
+    let best;
+    let bestArea = 0;
+    for (const display of screen.getAllDisplays()) {
+        const { x, y, width, height } = display.workArea;
+        const overlapWidth = Math.min(rect.x + rect.width, x + width) - Math.max(rect.x, x);
+        const overlapHeight = Math.min(rect.y + rect.height, y + height) - Math.max(rect.y, y);
+        if (overlapWidth >= MIN_VISIBLE_WIDTH && overlapHeight >= MIN_VISIBLE_HEIGHT) {
+            const area = overlapWidth * overlapHeight;
+            if (area > bestArea) {
+                best = display;
+                bestArea = area;
+            }
+        }
+    }
+    return best;
 }
 
 export function windowWithinBounds(windowState, bounds) {
