@@ -5,6 +5,7 @@
  *
  *  Licensed under the MIT License. See LICENSE in the repository root for license information.
  *--------------------------------------------------------------------------------------------*/
+import { windowScaleMenu } from "./windowScaleMenu";
 
 export const windowMenuTemplate = {
     label: "Window",
@@ -19,6 +20,10 @@ export const windowMenuTemplate = {
             label: "Zoom",
             role: "zoom",
         },
+        {
+            type: "separator",
+        },
+        windowScaleMenu("Scale"),
         {
             type: "separator",
         },

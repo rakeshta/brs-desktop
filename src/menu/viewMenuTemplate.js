@@ -7,7 +7,8 @@
  *--------------------------------------------------------------------------------------------*/
 import { BrowserWindow } from "electron";
 import { setThemeSource, setSimulatorOption, setStatusBar, setPerfStats } from "../helpers/settings";
-import { openDevTools, setAlwaysOnTop, openCodeEditor, setWindowScale } from "../helpers/window";
+import { openDevTools, setAlwaysOnTop, openCodeEditor } from "../helpers/window";
+import { windowScaleMenu } from "./windowScaleMenu";
 
 const isMacOS = process.platform === "darwin";
 
@@ -24,19 +25,8 @@ export const viewMenuTemplate = {
             label: "Full Screen",
             role: "togglefullscreen",
         },
-        {
-            id: "window-size",
-            label: "Window Size",
-            submenu: [
-                { label: "Pixel Accurate", accelerator: "CmdOrCtrl+1", click: () => setWindowScale(1) },
-                { label: "75%", accelerator: "CmdOrCtrl+2", click: () => setWindowScale(0.75) },
-                { label: "50%", accelerator: "CmdOrCtrl+3", click: () => setWindowScale(0.5) },
-                { label: "33%", accelerator: "CmdOrCtrl+4", click: () => setWindowScale(1 / 3) },
-                { label: "25%", accelerator: "CmdOrCtrl+5", click: () => setWindowScale(0.25) },
-                { type: "separator" },
-                { label: "Fit Screen", accelerator: "CmdOrCtrl+0", click: () => setWindowScale(Infinity) },
-            ],
-        },
+        // On macOS the sizes live in the Window menu, as Scale.
+        ...(isMacOS ? [] : [windowScaleMenu("Window Size")]),
         {
             label: "Developer Tools",
             accelerator: devToolsAccelerator,
