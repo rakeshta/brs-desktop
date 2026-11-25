@@ -16,6 +16,7 @@ import {
     destroyRemoteClients,
     formatPath,
     getRokuOS,
+    getRokuUserAgent,
     readJsonFile,
     writeJsonFile,
     getGateway,
@@ -253,6 +254,17 @@ describe("getRokuOS", () => {
     it("still returns the build for an unknown character when asked for the build", () => {
         // The build is a plain slice and does not depend on the alphabet.
         expect(getRokuOS("XXB.30E04170A", false)).toBe("4170");
+    });
+});
+
+describe("getRokuUserAgent", () => {
+    it("builds the device user agent from the firmware", () => {
+        expect(getRokuUserAgent("BSC.30E04170A")).toBe("Roku/DVP-11.3 (11.3.0.4170-BS)");
+    });
+
+    it("returns an empty string for firmware it can't decode", () => {
+        expect(getRokuUserAgent("short")).toBe("");
+        expect(getRokuUserAgent(undefined)).toBe("");
     });
 });
 

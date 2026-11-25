@@ -59,7 +59,7 @@ import {
 } from "./helpers/settings";
 import { createWindow, openCodeEditor, openDevTools, setAspectRatio, saveWindowState } from "./helpers/window";
 import { subscribeServerEvents } from "./helpers/events";
-import { getGateway, getLocalIps } from "./helpers/util";
+import { getGateway, getLocalIps, getRokuUserAgent } from "./helpers/util";
 import { checkForUpdates } from "./helpers/updates";
 import { setupTitlebar, attachTitlebarToWindow } from "custom-electron-titlebar/main";
 
@@ -169,7 +169,9 @@ app.on("ready", () => {
     updateAppList();
     // Add CORS headers to enable SharedArrayBuffer and cross-origin (including credentialed)
     // requests — see helpers/cors.js for the full rationale.
-    enableCorsHeaders(session.defaultSession);
+    enableCorsHeaders(session.defaultSession, () =>
+        getRokuUserAgent(globalThis.sharedObject.deviceInfo.firmwareVersion)
+    );
     // Serve the app windows from the "app" scheme instead of file:// (see helpers/protocol.js).
     // Only the icons subdirectory of userData is exposed this way, not all of it — settings.json
     // and friends live in userData too and must stay unreachable from the renderer.

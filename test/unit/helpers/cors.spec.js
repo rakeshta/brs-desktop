@@ -116,6 +116,25 @@ describe("enableCorsHeaders", () => {
         expect(response.responseHeaders["Access-Control-Allow-Origin"]).toEqual(["*"]);
     });
 
+    it("sends every request with the device user agent, replacing the browser's", () => {
+        webRequest.onBeforeSendHeaders.mockClear();
+        enableCorsHeaders(session.defaultSession, () => "Roku/DVP-16.0 (16.0.4.0806-CR)");
+        const onBeforeSendHeaders = webRequest.onBeforeSendHeaders.mock.calls[0][0];
+        let sent;
+        onBeforeSendHeaders({ id: 3, requestHeaders: { "user-agent": "Mozilla/5.0", Accept: "*/*" } }, (r) => {
+            sent = r.requestHeaders;
+        });
+        expect(sent).toEqual({ "User-Agent": "Roku/DVP-16.0 (16.0.4.0806-CR)", Accept: "*/*" });
+    });
+
+    it("leaves the user agent alone without a device user agent", () => {
+        let sent;
+        handlers.onBeforeSendHeaders({ id: 4, requestHeaders: { "User-Agent": "Mozilla/5.0" } }, (r) => {
+            sent = r.requestHeaders;
+        });
+        expect(sent).toEqual({ "User-Agent": "Mozilla/5.0" });
+    });
+
     it("does not track a request that carries no Origin or Access-Control-Request-Headers", () => {
         handlers.onBeforeSendHeaders({ id: 7, requestHeaders: {} }, () => {});
         let response;

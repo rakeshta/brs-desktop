@@ -88,6 +88,15 @@ function findOriginAndRequestedHeaders(requestHeaders) {
     return pending.origin || pending.requestedHeaders ? pending : null;
 }
 
+function setUserAgent(requestHeaders, userAgent) {
+    for (const key of Object.keys(requestHeaders)) {
+        if (key.toLowerCase() === "user-agent") {
+            delete requestHeaders[key];
+        }
+    }
+    requestHeaders["User-Agent"] = userAgent;
+}
+
 /**
  * Register the CORS/COOP/COEP header injection on a session, enabling SharedArrayBuffer and
  * cross-origin requests (including credentialed ones) the same way real Roku hardware allows them.
@@ -98,13 +107,19 @@ function findOriginAndRequestedHeaders(requestHeaders) {
  * one (or vice versa) with no error, breaking CORS/credentialed requests app-wide. Route any future
  * use of these events through this function instead of registering a second listener.
  * @param {import("electron").Session} appSession - The session to instrument, typically session.defaultSession
+ * @param {() => string} [getUserAgent] - The user agent of the simulated device. Every request on the
+ *   session is sent with it, as a device does, since Chromium ignores the one roUrlTransfer sets.
  */
-export function enableCorsHeaders(appSession) {
+export function enableCorsHeaders(appSession, getUserAgent) {
     const pendingByRequestId = new Map();
     appSession.webRequest.onBeforeSendHeaders((details, callback) => {
         const pending = findOriginAndRequestedHeaders(details.requestHeaders);
         if (pending) {
             pendingByRequestId.set(details.id, pending);
+        }
+        const userAgent = getUserAgent?.();
+        if (userAgent) {
+            setUserAgent(details.requestHeaders, userAgent);
         }
         callback({ requestHeaders: details.requestHeaders });
     });
