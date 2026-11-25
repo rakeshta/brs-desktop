@@ -18,17 +18,45 @@ describe("windowMenuTemplate", () => {
         expect(windowMenuTemplate.role).toBe("window");
     });
 
-    it("delegates every item to a built-in Electron role", () => {
-        // This template carries no click handlers on purpose; Electron's roles handle the
-        // behavior. An item with neither a role nor a separator type would silently do nothing.
+    it("delegates every item but Scale to a built-in Electron role", () => {
+        // Electron's roles handle the behavior. An item with neither a role, a separator type nor a
+        // submenu would silently do nothing.
         for (const item of windowMenuTemplate.submenu) {
-            expect(item.role ?? item.type).toBeDefined();
+            expect(item.role ?? item.type ?? item.submenu).toBeDefined();
         }
-        expect(windowMenuTemplate.submenu.map((item) => item.role ?? item.type)).toEqual([
+        expect(windowMenuTemplate.submenu.map((item) => item.role ?? item.type ?? item.id)).toEqual([
             "minimize",
             "zoom",
             "separator",
+            "window-size",
+            "separator",
             "front",
+        ]);
+    });
+
+    it("offers the window scales, Fit Screen last", () => {
+        const scale = windowMenuTemplate.submenu.find((item) => item.id === "window-size");
+        expect(scale.label).toBe("Scale");
+        const labels = scale.submenu.map((item) => item.label ?? item.type);
+        expect(labels).toEqual([
+            "200%",
+            "Pixel Accurate (100%)",
+            "75%",
+            "50%",
+            "33%",
+            "25%",
+            "separator",
+            "Fit Screen",
+        ]);
+        expect(scale.submenu.map((item) => item.accelerator)).toEqual([
+            "CmdOrCtrl+6",
+            "CmdOrCtrl+1",
+            "CmdOrCtrl+2",
+            "CmdOrCtrl+3",
+            "CmdOrCtrl+4",
+            "CmdOrCtrl+5",
+            undefined,
+            "CmdOrCtrl+0",
         ]);
     });
 

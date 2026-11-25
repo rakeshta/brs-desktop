@@ -18,6 +18,53 @@ exports[`windowMenuTemplate > matches its snapshot 1`] = `
       "type": "separator",
     },
     {
+      "id": "window-size",
+      "label": "Scale",
+      "submenu": [
+        {
+          "accelerator": "CmdOrCtrl+6",
+          "click": [Function],
+          "label": "200%",
+        },
+        {
+          "accelerator": "CmdOrCtrl+1",
+          "click": [Function],
+          "label": "Pixel Accurate (100%)",
+        },
+        {
+          "accelerator": "CmdOrCtrl+2",
+          "click": [Function],
+          "label": "75%",
+        },
+        {
+          "accelerator": "CmdOrCtrl+3",
+          "click": [Function],
+          "label": "50%",
+        },
+        {
+          "accelerator": "CmdOrCtrl+4",
+          "click": [Function],
+          "label": "33%",
+        },
+        {
+          "accelerator": "CmdOrCtrl+5",
+          "click": [Function],
+          "label": "25%",
+        },
+        {
+          "type": "separator",
+        },
+        {
+          "accelerator": "CmdOrCtrl+0",
+          "click": [Function],
+          "label": "Fit Screen",
+        },
+      ],
+    },
+    {
+      "type": "separator",
+    },
+    {
       "label": "Bring All to Front",
       "role": "front",
     },
