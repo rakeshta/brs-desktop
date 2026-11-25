@@ -38,8 +38,8 @@ describe("IPC channel whitelists", () => {
     });
 
     it("holds the expected number of channels", () => {
-        expect(SEND_CHANNELS).toHaveLength(31);
-        expect(RECEIVE_CHANNELS).toHaveLength(36);
+        expect(SEND_CHANNELS).toHaveLength(32);
+        expect(RECEIVE_CHANNELS).toHaveLength(37);
     });
 
     it("has no duplicates in either direction", () => {

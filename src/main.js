@@ -16,6 +16,7 @@ import { enableCorsHeaders } from "./helpers/cors";
 import { setPassword, setPort, enableInstaller } from "./server/installer";
 import { initECP, enableECP } from "./server/ecp";
 import { enableTelnet } from "./server/telnet";
+import { enableStreamSockets } from "./server/streamSockets";
 import { enableDebugServer } from "./server/debug";
 import { enableRemoteScreen, dropAllSessions } from "./server/remotescreen";
 import { randomUUID } from "node:crypto";
@@ -199,6 +200,8 @@ app.on("ready", () => {
     loadSettings(mainWindow, startup);
     // Initialize ECP and SSDP servers
     initECP();
+    // Give BrightScript apps real TCP for roStreamSocket
+    enableStreamSockets();
     // Initialize Roku device discovery
     setTimeout(() => {
         initRokuDeviceDiscovery()

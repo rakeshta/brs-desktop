@@ -47,6 +47,7 @@ const SEND_CHANNELS = [
     "rtcReady",
     "rendezvousEvents",
     "appUi",
+    "streamSocketCommand",
 ];
 
 // Channels the renderer may listen on. Every entry needs a matching webContents.send()
@@ -88,6 +89,7 @@ const RECEIVE_CHANNELS = [
     "setRendezvousTracking",
     "requestRendezvousEvents",
     "requestAppUi",
+    "streamSocketEvent",
 ];
 
 /**

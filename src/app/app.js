@@ -473,6 +473,11 @@ api.receive("requestRendezvousEvents", function () {
     const result = brs.requestRendezvousEvents();
     api.send("rendezvousEvents", result);
 });
+// The page has no TCP, so the engine relays roStreamSocket commands to the main process.
+if (typeof brs.setStreamSocketProvider === "function") {
+    brs.setStreamSocketProvider((command) => api.send("streamSocketCommand", command));
+    api.receive("streamSocketEvent", (id, event) => brs.deliverStreamSocketEvent(id, event));
+}
 api.receive("requestAppUi", async function (requestId) {
     // An engine without requestAppUi answers like an app that did not respond.
     const xml = typeof brs.requestAppUi === "function" ? await brs.requestAppUi() : undefined;
