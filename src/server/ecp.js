@@ -322,10 +322,28 @@ function sendActiveApp(req, res) {
     res.send(genActiveApp(false));
 }
 
+// The player state lives in the renderer, next to the video element. Automation polls this
+// endpoint in tight loops, so a renderer that doesn't answer falls back to "close" quickly.
+const MEDIA_PLAYER_TIMEOUT_MS = 1000;
+const pendingMediaPlayer = new Map();
+let mediaPlayerRequestId = 0;
+
 function sendMediaPlayer(req, res) {
-    res.setHeader("content-type", "application/xml");
-    res.send(genMediaPlayer(false));
+    const requestId = ++mediaPlayerRequestId;
+    const reply = (info) => {
+        clearTimeout(timeout);
+        pendingMediaPlayer.delete(requestId);
+        res.setHeader("content-type", "application/xml");
+        res.send(genMediaPlayer(false, info));
+    };
+    const timeout = setTimeout(() => reply(undefined), MEDIA_PLAYER_TIMEOUT_MS);
+    pendingMediaPlayer.set(requestId, reply);
+    window?.webContents.send("requestMediaPlayer", requestId);
 }
+
+ipcMain.on("mediaPlayer", (_, data) => {
+    pendingMediaPlayer.get(data?.requestId)?.(data?.info);
+});
 
 function sendDeviceImage(req, res) {
     let image = fs.readFileSync(path.join(ASSET_BASE, "images", "device-image.png"));
@@ -653,11 +671,15 @@ export function genActiveApp(encrypt) {
     }
 }
 
-export function genMediaPlayer(encrypt) {
+/**
+ * @param {boolean} encrypt Base64-encode the XML
+ * @param {object} [info] The engine's `getMediaPlayerInfo()`; without it the player reports closed
+ */
+export function genMediaPlayer(encrypt, info) {
     try {
         const xml = xmlbuilder.create("player");
-        xml.att("state", "close");
-        xml.att("error", "false");
+        xml.att("state", info?.state ?? "close");
+        xml.att("error", info?.error ? "true" : "false");
         const firstApp = getActiveApp();
         let id, title;
         if (firstApp) {
@@ -668,6 +690,15 @@ export function genMediaPlayer(encrypt) {
             title = currentApp?.title ?? "Home";
         }
         xml.ele("plugin", { id: id, name: title, bandwidth: "5000000 bps" });
+        if (Number.isFinite(info?.position)) {
+            xml.ele("position", {}, `${info.position} ms`);
+        }
+        if (Number.isFinite(info?.duration)) {
+            xml.ele("duration", {}, `${info.duration} ms`);
+        }
+        if (typeof info?.isLive === "boolean") {
+            xml.ele("is_live", { blocked: "false" }, String(info.isLive));
+        }
         const strXml = xml.end({ pretty: true });
         return encrypt ? Buffer.from(strXml).toString("base64") : strXml;
     } catch (error) {

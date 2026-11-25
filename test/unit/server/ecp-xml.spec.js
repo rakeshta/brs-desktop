@@ -201,6 +201,26 @@ describe("ECP payload builders", () => {
             expect(xml).toMatch(/^<\?xml/);
             expect(xml).toContain("<player");
         });
+
+        it("reports the engine's player state, position, duration and liveness", () => {
+            const xml = genMediaPlayer(false, {
+                state: "pause",
+                error: false,
+                position: 12345,
+                duration: 60000,
+                isLive: false,
+            });
+            expect(xml).toContain('<player state="pause" error="false">');
+            expect(xml).toContain("<position>12345 ms</position>");
+            expect(xml).toContain("<duration>60000 ms</duration>");
+            expect(xml).toContain('<is_live blocked="false">false</is_live>');
+        });
+
+        it("reports a closed player without engine state", () => {
+            const xml = genMediaPlayer(false);
+            expect(xml).toContain('<player state="close" error="false">');
+            expect(xml).not.toContain("<position>");
+        });
     });
 
     describe("genGraphicsFrameRate", () => {

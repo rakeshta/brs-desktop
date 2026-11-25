@@ -478,6 +478,11 @@ if (typeof brs.setStreamSocketProvider === "function") {
     brs.setStreamSocketProvider((command) => api.send("streamSocketCommand", command));
     api.receive("streamSocketEvent", (id, event) => brs.deliverStreamSocketEvent(id, event));
 }
+api.receive("requestMediaPlayer", function (requestId) {
+    // An engine without getMediaPlayerInfo answers like a closed player.
+    const info = typeof brs.getMediaPlayerInfo === "function" ? brs.getMediaPlayerInfo() : undefined;
+    api.send("mediaPlayer", { requestId, info });
+});
 api.receive("requestAppUi", async function (requestId) {
     // An engine without requestAppUi answers like an app that did not respond.
     const xml = typeof brs.requestAppUi === "function" ? await brs.requestAppUi() : undefined;

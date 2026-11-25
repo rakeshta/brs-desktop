@@ -48,6 +48,7 @@ const SEND_CHANNELS = [
     "rendezvousEvents",
     "appUi",
     "streamSocketCommand",
+    "mediaPlayer",
 ];
 
 // Channels the renderer may listen on. Every entry needs a matching webContents.send()
@@ -90,6 +91,7 @@ const RECEIVE_CHANNELS = [
     "requestRendezvousEvents",
     "requestAppUi",
     "streamSocketEvent",
+    "requestMediaPlayer",
 ];
 
 /**

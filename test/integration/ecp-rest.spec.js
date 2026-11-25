@@ -100,10 +100,21 @@ describe("ECP REST API", () => {
             expect(body).toContain("<dev-id>brs-dev-id</dev-id>");
         });
 
-        it("serves the media player state", async () => {
-            const response = await fetch(`${base}/query/media-player`);
-            expect(response.status).toBe(200);
-            expect(await response.text()).toContain("<player");
+        it("serves the media player state the renderer reports", async () => {
+            win.sent.length = 0;
+            const response = fetch(`${base}/query/media-player`);
+            await vi.waitFor(() => expect(win.sentOn("requestMediaPlayer")).toHaveLength(1));
+            const [requestId] = win.sentOn("requestMediaPlayer")[0].args;
+            ipcMain.emit("mediaPlayer", {}, { requestId, info: { state: "play", error: false, position: 1500 } });
+            const body = await (await response).text();
+            expect(body).toContain('<player state="play" error="false">');
+            expect(body).toContain("<position>1500 ms</position>");
+        });
+
+        it("reports a closed player when the renderer doesn't answer", async () => {
+            win.sent.length = 0;
+            const body = await fetch(`${base}/query/media-player`).then((r) => r.text());
+            expect(body).toContain('<player state="close" error="false">');
         });
 
         // The renderer names a sideloaded package by its path hash; a device calls it "dev".
