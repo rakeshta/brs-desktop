@@ -15,6 +15,8 @@ const userDataDir = app.getPath("userData");
 const isMacOS = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 const WINDOW_STATE_SAVE_DELAY_MS = 500;
+/** Height of the renderer's `.statusbar` (styles/main.css). */
+const STATUS_BAR_HEIGHT = 20;
 /** How much of a restored window must stay on a screen to be grabbed and moved back. */
 const MIN_VISIBLE_WIDTH = 120;
 const MIN_VISIBLE_HEIGHT = 30;
@@ -179,6 +181,9 @@ export function createWindow(name, options) {
         setAspectRatio(false);
         scheduleSave();
     });
+    win.webContents.on("did-finish-load", () => {
+        void measureDisplayChrome(win);
+    });
     return win;
 }
 
@@ -195,14 +200,11 @@ export function openDevTools(window) {
 }
 
 export function setAspectRatio(changed = true) {
-    const displayMode = globalThis.sharedObject.deviceInfo.displayMode || "720p";
-    const ASPECT_RATIO_SD = 4 / 3;
-    const ASPECT_RATIO_HD = 16 / 9;
+    const { width: modeWidth, height: modeHeight } = displayModeDims();
     const window = BrowserWindow.fromId(1);
-    let aspectRatio = displayMode === "480p" ? ASPECT_RATIO_SD : ASPECT_RATIO_HD;
-    const statusOn = getSimulatorOption("statusBar");
+    const aspectRatio = modeWidth / modeHeight;
     let height = window.getBounds().height;
-    let offset = statusOn ? 45 : 25;
+    const offset = displayChromeHeight();
     if (window) {
         const availableHeight = Math.max(height - offset, 1);
         const targetWidth = Math.max(Math.round(availableHeight * aspectRatio), 1);
@@ -212,6 +214,90 @@ export function setAspectRatio(changed = true) {
             window.setBounds({ width: targetWidth });
         }
     }
+}
+
+/** The simulated screen's size in device pixels for the current display mode. */
+function displayModeDims() {
+    switch (globalThis.sharedObject.deviceInfo.displayMode) {
+        case "480p":
+            return { width: 720, height: 540 };
+        case "1080p":
+            return { width: 1920, height: 1080 };
+        default:
+            return { width: 1280, height: 720 };
+    }
+}
+
+/** Title bar height above the display, as last measured in the renderer (CSS px). */
+let titleBarHeight = 30;
+
+/** Height of the window chrome around the display: the title bar, plus the status bar when shown. */
+function displayChromeHeight() {
+    return titleBarHeight + (getSimulatorOption("statusBar") ? STATUS_BAR_HEIGHT : 0);
+}
+
+/**
+ * Measures the title bar above the display in the renderer, whose height differs by platform.
+ * @param {BrowserWindow} win - The simulator window
+ */
+async function measureDisplayChrome(win) {
+    try {
+        const top = await win.webContents.executeJavaScript(
+            `(() => { const display = document.getElementById("display"); return display ? Math.round(display.getBoundingClientRect().top) : -1; })()`
+        );
+        if (top > 0 && !win.isFullScreen()) {
+            titleBarHeight = top;
+        }
+    } catch (err) {
+        // The page is reloading; keep the last measurement.
+    }
+}
+
+/**
+ * Sizes the simulator window so the display shows the simulated screen at a fraction of its pixel
+ * size: 1 is one device pixel per screen pixel ("Pixel Accurate"). A size that would not fit the
+ * screen becomes the largest that does.
+ * @param {number} scale - Fraction of the pixel size, or Infinity to fill the screen ("Fit Screen")
+ */
+export async function setWindowScale(scale) {
+    const win = BrowserWindow.fromId(1);
+    if (!win || win.isDestroyed()) {
+        return;
+    }
+    if (win.isFullScreen()) {
+        await new Promise((resolve) => {
+            win.once("leave-full-screen", resolve);
+            win.setFullScreen(false);
+        });
+    }
+    if (win.isMaximized()) {
+        win.unmaximize();
+    }
+    if (win.isMinimized()) {
+        win.restore();
+    }
+    await measureDisplayChrome(win);
+    const dims = displayModeDims();
+    const aspect = dims.width / dims.height;
+    const display = screen.getDisplayMatching(win.getBounds());
+    const area = display.workArea;
+    const chrome = displayChromeHeight();
+    const [minWidth, minHeight] = win.getMinimumSize();
+    const maxWidth = Math.min(area.width, Math.floor((area.height - chrome) * aspect));
+    const minDisplayWidth = Math.max(minWidth, Math.ceil((minHeight - chrome) * aspect));
+    let width = Number.isFinite(scale) ? Math.round((dims.width * scale) / display.scaleFactor) : maxWidth;
+    width = Math.max(minDisplayWidth, Math.min(width, maxWidth));
+    // Same rounding as the engine's redrawDisplay, which fits the display to the window's width.
+    const height = Math.trunc(width / aspect) + chrome;
+    const bounds = win.getBounds();
+    win.setAspectRatio(0);
+    win.setBounds({
+        x: clamp(bounds.x, area.x, area.x + area.width - width),
+        y: clamp(bounds.y, area.y, area.y + area.height - height),
+        width,
+        height,
+    });
+    setAspectRatio(false);
 }
 
 function clamp(value, min, max) {
