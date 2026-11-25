@@ -137,6 +137,7 @@ export function enableECP(win, port = ECP_PORT, { localOnly: lo = false } = {}) 
     ecp.get("/query/registry/:appID", sendRegistry);
     ecp.get("/query/graphics-frame-rate", sendGraphicsFrameRate);
     ecp.get("/query/app-state/:appID", sendAppState);
+    ecp.get("/query/app-ui", sendAppUi);
     ecp.get("/query/sgrendezvous", sendRendezvousQuery);
     ecp.post("/sgrendezvous/track", sendRendezvousTrack);
     ecp.post("/sgrendezvous/track/:channelId", sendRendezvousTrack);
@@ -447,6 +448,29 @@ ipcMain.on("rendezvousEvents", (_, data) => {
     }
 });
 
+// The renderer asks the engine for the scene, which the render thread serializes from its message
+// loop. Each request carries an id so concurrent queries each get their own answer.
+const APP_UI_TIMEOUT_MS = 3000;
+const pendingAppUi = new Map();
+let appUiRequestId = 0;
+
+function sendAppUi(req, res) {
+    const requestId = ++appUiRequestId;
+    const reply = (sceneXml) => {
+        clearTimeout(timeout);
+        pendingAppUi.delete(requestId);
+        res.setHeader("content-type", "application/xml");
+        res.send(genAppUiXml(sceneXml));
+    };
+    const timeout = setTimeout(() => reply(undefined), APP_UI_TIMEOUT_MS);
+    pendingAppUi.set(requestId, reply);
+    window?.webContents.send("requestAppUi", requestId);
+}
+
+ipcMain.on("appUi", (_, data) => {
+    pendingAppUi.get(data?.requestId)?.(data?.xml);
+});
+
 // Content Generation Functions
 export function genDeviceRootXml() {
     const xml = xmlbuilder.create("root").att("xmlns", "urn:schemas-upnp-org:device-1-0");
@@ -593,11 +617,26 @@ function genAppIcon(appID, encrypt) {
     return encrypt ? image.toString("base64") : image;
 }
 
+/**
+ * The running app's entry in the app list, which is always first. Matched by path: the renderer
+ * identifies a sideloaded package by its path hash, while the list names it "dev" as a device does.
+ * @returns {object|undefined} - The app list entry, or undefined when no listed app is running
+ */
+function getActiveApp() {
+    const firstApp = device.appList[0];
+    if (!firstApp || !currentApp) {
+        return undefined;
+    }
+    return currentApp.id === firstApp.id || (currentApp.path && currentApp.path === firstApp.path)
+        ? firstApp
+        : undefined;
+}
+
 export function genActiveApp(encrypt) {
     try {
         const xml = xmlbuilder.create("active-app");
-        const firstApp = device.appList[0];
-        if (firstApp && currentApp?.id === firstApp?.id) {
+        const firstApp = getActiveApp();
+        if (firstApp) {
             const id = firstApp.id ?? "home";
             const title = firstApp.title ?? "Home";
             const version = firstApp.version ?? "1.0.0";
@@ -619,9 +658,9 @@ export function genMediaPlayer(encrypt) {
         const xml = xmlbuilder.create("player");
         xml.att("state", "close");
         xml.att("error", "false");
-        const firstApp = device.appList[0];
+        const firstApp = getActiveApp();
         let id, title;
-        if (firstApp && currentApp?.id === firstApp?.id) {
+        if (firstApp) {
             id = firstApp.id ?? "home";
             title = firstApp.title ?? "Home";
         } else {
@@ -739,6 +778,34 @@ export function genSgRendezvousStatusXml(enabled) {
     xml.ele("tracking-enabled", {}, enabled);
     xml.ele("status", {}, "OK");
     return xml.end({ pretty: true });
+}
+
+/**
+ * Generates the `query/app-ui` response around the scene element the engine serialized.
+ * @param {string|undefined} sceneXml - The scene element, empty when no scene is shown, or undefined
+ *   when no app is running or the engine did not answer in time
+ * @returns {string} The app-ui XML string
+ */
+export function genAppUiXml(sceneXml) {
+    const lines = [`<?xml version="1.0" encoding="UTF-8" ?>`, "<app-ui>"];
+    if (sceneXml === undefined) {
+        lines.push("\t<status>FAILED</status>", "\t<error>No active app or the app did not respond</error>");
+    } else {
+        const app = getActiveApp() ?? currentApp;
+        const plugin = xmlbuilder
+            .create("plugin", { headless: true })
+            .att("id", app?.id ?? "dev")
+            .att("name", app?.title ?? "")
+            .end();
+        lines.push("\t<status>OK</status>", "\t<topscreen>", `\t\t${plugin}`);
+        if (sceneXml) {
+            const indented = sceneXml.replaceAll(/^/gm, "\t\t\t");
+            lines.push(`\t\t<screen type="SGScreen" focused="true">`, indented, "\t\t</screen>");
+        }
+        lines.push("\t</topscreen>");
+    }
+    lines.push("</app-ui>");
+    return lines.join("\n");
 }
 
 /**

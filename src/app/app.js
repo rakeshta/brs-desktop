@@ -473,6 +473,11 @@ api.receive("requestRendezvousEvents", function () {
     const result = brs.requestRendezvousEvents();
     api.send("rendezvousEvents", result);
 });
+api.receive("requestAppUi", async function (requestId) {
+    // An engine without requestAppUi answers like an app that did not respond.
+    const xml = typeof brs.requestAppUi === "function" ? await brs.requestAppUi() : undefined;
+    api.send("appUi", { requestId, xml });
+});
 api.receive("mountExternalVolume", function (zipData, label = "External volume") {
     try {
         const zipBuffer = getExternalVolumeArrayBuffer(zipData);

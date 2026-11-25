@@ -6,7 +6,7 @@
  *  Licensed under the MIT License. See LICENSE in the repository root for license information.
  *--------------------------------------------------------------------------------------------*/
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { createFakeWindow, __registerWindow } from "../mocks/electron.js";
+import { createFakeWindow, __registerWindow, ipcMain } from "../mocks/electron.js";
 import { makeSharedObject, makeDeviceInfo, makeEngineDeviceInfo } from "../fixtures/sharedObject.js";
 import { getFreePort } from "../helpers/freePort.js";
 import { initECP, enableECP, disableECP, subscribeECP, unsubscribeECP } from "../../src/server/ecp";
@@ -104,6 +104,46 @@ describe("ECP REST API", () => {
             const response = await fetch(`${base}/query/media-player`);
             expect(response.status).toBe(200);
             expect(await response.text()).toContain("<player");
+        });
+
+        // The renderer names a sideloaded package by its path hash; a device calls it "dev".
+        it("reports a sideloaded package as the listed dev app", async () => {
+            ipcMain.emit("currentApp", {}, { id: "a1b2c3", title: "Test App", path: "/fixtures/apps/dev.zip" });
+            const body = await fetch(`${base}/query/active-app`).then((r) => r.text());
+            expect(body).toContain('<app id="dev" type="appl"');
+            ipcMain.emit("currentApp", {}, undefined);
+        });
+    });
+
+    describe("app-ui", () => {
+        /** Answers the next requestAppUi IPC the way the renderer does. */
+        async function answerAppUi(xml) {
+            await vi.waitFor(() => expect(win.sentOn("requestAppUi")).toHaveLength(1));
+            const [requestId] = win.sentOn("requestAppUi")[0].args;
+            ipcMain.emit("appUi", {}, { requestId, xml });
+        }
+
+        it("wraps the scene the renderer serialized in the device envelope", async () => {
+            win.sent.length = 0;
+            ipcMain.emit("currentApp", {}, { id: "a1b2c3", title: "Test App", path: "/fixtures/apps/dev.zip" });
+            const response = fetch(`${base}/query/app-ui`);
+            await answerAppUi(`<MainScene children="0" extends="Scene" focused="true" />`);
+            const body = await (await response).text();
+            expect(body).toContain("<status>OK</status>");
+            expect(body).toContain('<plugin id="dev" name="Test App"/>');
+            expect(body).toContain(
+                `<screen type="SGScreen" focused="true">\n\t\t\t<MainScene children="0" extends="Scene" focused="true" />`
+            );
+            ipcMain.emit("currentApp", {}, undefined);
+        });
+
+        it("reports FAILED when no app answers", async () => {
+            win.sent.length = 0;
+            const response = fetch(`${base}/query/app-ui`);
+            await answerAppUi(undefined);
+            const body = await (await response).text();
+            expect(body).toContain("<status>FAILED</status>");
+            expect(body).not.toContain("<topscreen>");
         });
     });
 

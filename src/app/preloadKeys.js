@@ -46,6 +46,7 @@ const SEND_CHANNELS = [
     "rtcSessionFailed",
     "rtcReady",
     "rendezvousEvents",
+    "appUi",
 ];
 
 // Channels the renderer may listen on. Every entry needs a matching webContents.send()
@@ -86,6 +87,7 @@ const RECEIVE_CHANNELS = [
     "rtcSignal",
     "setRendezvousTracking",
     "requestRendezvousEvents",
+    "requestAppUi",
 ];
 
 /**
