@@ -290,6 +290,7 @@ function loadSettings(mainWindow, startup) {
             checkMenuItem("on-top", onTop);
             mainWindow.setAlwaysOnTop(onTop);
             checkMenuItem("status-bar", options.includes("statusBar"));
+            checkMenuItem("perf-stats", getDisplayOption("perfStats"));
             startup.runLastChannel = options.includes("runLastChannel");
             startup.devTools = options.includes("devToolsStartup");
             startup.console = options.includes("consoleStartup");

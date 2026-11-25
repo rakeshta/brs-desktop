@@ -1331,6 +1331,7 @@ export function showSettings(section) {
                 checkMenuItem("on-top", options.includes("alwaysOnTop"));
                 checkMenuItem("status-bar", options.includes("statusBar"));
             }
+            checkMenuItem("perf-stats", getDisplayOption("perfStats"));
             const userTheme = settings.value("simulator.theme");
             checkMenuItem(`theme-${userTheme}`, true);
             const peerRoku = getPeerRoku();
@@ -1512,6 +1513,11 @@ export function setDisplayCheckboxOption(key, enable, menuId) {
             checkMenuItem(menuId, enable);
         }
     }
+}
+
+export function setPerfStats(enabled) {
+    setDisplayCheckboxOption("perfStats", enabled, "perf-stats");
+    BrowserWindow.fromId(1)?.webContents.send("setPerfStats", enabled);
 }
 
 export function setPeerRoku(key, enable, menuId) {
@@ -1780,6 +1786,7 @@ function saveDisplaySettings(window) {
     if (displayOptions) {
         const perfStats = displayOptions.includes("perfStats");
         window.webContents.send("setPerfStats", perfStats);
+        checkMenuItem("perf-stats", perfStats);
     }
 }
 

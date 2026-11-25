@@ -18,7 +18,7 @@ import { isECPEnabled } from "../server/ecp";
 import { isTelnetEnabled } from "../server/telnet";
 import { isDebugEnabled } from "../server/debug";
 import { isRemoteScreenEnabled } from "../server/remotescreen";
-import { getPeerRoku, getSimulatorOption, setDisplayOption } from "../helpers/settings";
+import { getDisplayOption, getPeerRoku, getSimulatorOption, setDisplayOption } from "../helpers/settings";
 import { loadFile, loadUrl } from "../helpers/files";
 import { userDataUrl } from "../helpers/protocol";
 import { readJsonFile, writeJsonFile } from "../helpers/util";
@@ -287,6 +287,7 @@ function rebuildMenu(template = false) {
                 checkMenuItem(`theme-${userTheme}`, true);
                 checkMenuItem("on-top", window.isAlwaysOnTop());
                 checkMenuItem("status-bar", getSimulatorOption("statusBar"));
+                checkMenuItem("perf-stats", getDisplayOption("perfStats"));
             }
             if (appMenu.getMenuItemById("device-menu")) {
                 setDisplayOption("displayMode");

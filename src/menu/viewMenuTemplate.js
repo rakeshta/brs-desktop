@@ -6,7 +6,7 @@
  *  Licensed under the MIT License. See LICENSE in the repository root for license information.
  *--------------------------------------------------------------------------------------------*/
 import { BrowserWindow } from "electron";
-import { setThemeSource, setSimulatorOption, setStatusBar } from "../helpers/settings";
+import { setThemeSource, setSimulatorOption, setStatusBar, setPerfStats } from "../helpers/settings";
 import { openDevTools, setAlwaysOnTop, openCodeEditor } from "../helpers/window";
 
 const isMacOS = process.platform === "darwin";
@@ -104,6 +104,16 @@ export const viewMenuTemplate = {
             click: (item) => {
                 setSimulatorOption("statusBar", item.checked, item.id);
                 setStatusBar(item.checked);
+            },
+        },
+        {
+            id: "perf-stats",
+            label: "Performance Overlay",
+            type: "checkbox",
+            checked: false,
+            enabled: true,
+            click: (item) => {
+                setPerfStats(item.checked);
             },
         },
     ],

@@ -11,6 +11,7 @@ import { HELP_COMMANDS, PRESS_HELP, getHelpText } from "./debugHelp";
 import { getPressKey } from "./debugKeys";
 import { isLocalhostAddress, destroyRemoteClients, getRokuOS, splitCommand } from "../helpers/util";
 import { reloadDevice } from "../helpers/window";
+import { checkMenuItem } from "../menu/menuService";
 import * as telnet from "net";
 
 let server;
@@ -226,14 +227,14 @@ function handleShowkey(arg, client) {
 function handleFpsDisplay(arg) {
     const displayOptions = settings?.value("display.options");
     if (displayOptions && window) {
-        if (!displayOptions.includes("perfStats") && arg !== "0") {
-            displayOptions.push("perfStats");
-            window.webContents.send("setPerfStats", true);
-        } else if (arg === "" || arg === "0") {
-            displayOptions.splice(displayOptions.indexOf("perfStats"), 1);
-            window.webContents.send("setPerfStats", false);
+        const shown = displayOptions.includes("perfStats");
+        const show = arg === "" ? !shown : arg !== "0";
+        if (show !== shown) {
+            const options = show ? [...displayOptions, "perfStats"] : displayOptions.filter((o) => o !== "perfStats");
+            settings.value("display.options", options);
+            window.webContents.send("setPerfStats", show);
+            checkMenuItem("perf-stats", show);
         }
-        settings.value("display.options", displayOptions);
     }
 }
 
