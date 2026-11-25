@@ -45,6 +45,9 @@ export function createWindow(name, options) {
                 nodeIntegrationInWorker: true,
                 webSecurity: true,
                 nativeWindowOpen: true,
+                // A device keeps running behind other windows; throttled, a hidden simulator paints
+                // and answers ECP/automation many times slower.
+                backgroundThrottling: false,
             },
             icon: __dirname + "/images/icon.ico",
             frame: false,
