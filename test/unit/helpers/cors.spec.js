@@ -135,6 +135,20 @@ describe("enableCorsHeaders", () => {
         expect(sent).toEqual({ "User-Agent": "Mozilla/5.0" });
     });
 
+    it("opens WebSockets without an Origin, as a device does", () => {
+        let sent;
+        handlers.onBeforeSendHeaders(
+            { id: 5, resourceType: "webSocket", requestHeaders: { origin: "app://simulator", Upgrade: "websocket" } },
+            (r) => (sent = r.requestHeaders)
+        );
+        expect(sent).toEqual({ Upgrade: "websocket" });
+        handlers.onBeforeSendHeaders(
+            { id: 6, resourceType: "xhr", requestHeaders: { Origin: "app://simulator" } },
+            (r) => (sent = r.requestHeaders)
+        );
+        expect(sent).toEqual({ Origin: "app://simulator" });
+    });
+
     it("does not track a request that carries no Origin or Access-Control-Request-Headers", () => {
         handlers.onBeforeSendHeaders({ id: 7, requestHeaders: {} }, () => {});
         let response;

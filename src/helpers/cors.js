@@ -97,6 +97,15 @@ function setUserAgent(requestHeaders, userAgent) {
     requestHeaders["User-Agent"] = userAgent;
 }
 
+// roWebSocket on a device sends no Origin, and servers that check it reject the app:// one.
+function removeOrigin(requestHeaders) {
+    for (const key of Object.keys(requestHeaders)) {
+        if (key.toLowerCase() === "origin") {
+            delete requestHeaders[key];
+        }
+    }
+}
+
 /**
  * Register the CORS/COOP/COEP header injection on a session, enabling SharedArrayBuffer and
  * cross-origin requests (including credentialed ones) the same way real Roku hardware allows them.
@@ -120,6 +129,9 @@ export function enableCorsHeaders(appSession, getUserAgent) {
         const userAgent = getUserAgent?.();
         if (userAgent) {
             setUserAgent(details.requestHeaders, userAgent);
+        }
+        if (details.resourceType === "webSocket") {
+            removeOrigin(details.requestHeaders);
         }
         callback({ requestHeaders: details.requestHeaders });
     });
