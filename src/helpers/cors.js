@@ -40,12 +40,20 @@ export function buildCorsHeaders(details, pending = {}) {
     responseHeaders["Cross-Origin-Opener-Policy"] = ["same-origin"];
     responseHeaders["Cross-Origin-Embedder-Policy"] = ["require-corp"];
     responseHeaders["Cross-Origin-Resource-Policy"] = ["cross-origin"];
-    // Clear any existing Access-Control-Allow-* first — a server that sends its own gets a
-    // duplicated header (e.g. "*, *" or "true, true"), which is a CORS error itself.
+    // Clear any existing Access-Control-Allow-* and -Expose-Headers first — a server that sends its
+    // own gets a duplicated header (e.g. "*, *" or "true, true"), which is a CORS error itself.
     for (const key of Object.keys(responseHeaders)) {
-        if (key.toLowerCase().startsWith("access-control-allow-")) {
+        const lower = key.toLowerCase();
+        if (lower.startsWith("access-control-allow-") || lower === "access-control-expose-headers") {
             delete responseHeaders[key];
         }
+    }
+    // A cross-origin response shows roUrlTransfer only the CORS-safelisted headers unless the rest
+    // are exposed, where a device's GetResponseHeaders() returns them all (e.g. a 429's Retry-After).
+    // Named one by one: "*" is the literal header name "*" on a credentialed request.
+    const serverHeaders = Object.keys(responseHeaders).filter((key) => !key.toLowerCase().startsWith("cross-origin-"));
+    if (serverHeaders.length > 0) {
+        responseHeaders["Access-Control-Expose-Headers"] = [serverHeaders.join(", ")];
     }
     responseHeaders["Access-Control-Allow-Origin"] = [pending.origin || "*"];
     // Every requester sharing this session (main + editor windows both use session.defaultSession,

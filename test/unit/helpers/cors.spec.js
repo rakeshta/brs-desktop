@@ -62,6 +62,18 @@ describe("buildCorsHeaders", () => {
         expect(responseHeaders["Access-Control-Allow-Credentials"]).toEqual(["true"]);
     });
 
+    it("exposes every header the server sent, as a device's GetResponseHeaders() returns them all", () => {
+        const details = makeDetails({
+            responseHeaders: {
+                "Retry-After": ["30"],
+                "x-request-id": ["abc"],
+                "Access-Control-Expose-Headers": ["x-request-id"],
+            },
+        });
+        const { responseHeaders } = buildCorsHeaders(details);
+        expect(responseHeaders["Access-Control-Expose-Headers"]).toEqual(["Retry-After, x-request-id"]);
+    });
+
     it("always sets the COOP/COEP/CORP isolation headers", () => {
         const { responseHeaders } = buildCorsHeaders(makeDetails());
         expect(responseHeaders["Cross-Origin-Opener-Policy"]).toEqual(["same-origin"]);
