@@ -149,6 +149,9 @@ if (hasSingleInstanceLock) {
 
 // Must be registered before the app is ready.
 registerAppScheme();
+// A device keeps no HTTP cache: every roUrlTransfer request reaches the server, whatever the
+// response's Cache-Control said, so a cached answer must never stand in for one.
+app.commandLine.appendSwitch("disable-http-cache");
 
 app.on("ready", () => {
     if (!hasSingleInstanceLock) {
