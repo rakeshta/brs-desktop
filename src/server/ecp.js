@@ -12,6 +12,7 @@ import { iconFileName } from "../helpers/hash"; // also installs String.prototyp
 import { Server as SSDP } from "@lvcabral/node-ssdp";
 import xmlbuilder from "xmlbuilder";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 // Bundled, this module lives at app/main.js so __dirname is app/, alongside the copied
@@ -159,6 +160,13 @@ export function enableECP(win, port = ECP_PORT, { localOnly: lo = false } = {}) 
     ecp.get("/query/graphics-frame-rate", sendGraphicsFrameRate);
     ecp.get("/query/app-state/:appID", sendAppState);
     ecp.get("/query/app-ui", sendAppUi);
+    ecp.get("/query/chanperf", sendChanperf);
+    ecp.get("/query/chanperf/:appID", sendChanperf);
+    ecp.get("/query/r2d2-bitmaps", sendR2D2Bitmaps);
+    ecp.get("/query/app-object-counts/:appID", sendAppObjectCounts);
+    ecp.get("/query/sgnodes", sendSgNodes);
+    ecp.get("/query/sgnodes/:scope", sendSgNodes);
+    ecp.get("/query/sgnodes/nodes/:nodeId", sendSgNodes);
     ecp.get("/query/sgrendezvous", sendRendezvousQuery);
     ecp.post("/sgrendezvous/track", sendRendezvousTrack);
     ecp.post("/sgrendezvous/track/:channelId", sendRendezvousTrack);
@@ -510,6 +518,71 @@ ipcMain.on("appUi", (_, data) => {
     pendingAppUi.get(data?.requestId)?.(data?.xml);
 });
 
+const ENGINE_DATA_TIMEOUT_MS = 3000;
+const pendingEngineData = new Map();
+let engineDataRequestId = 0;
+
+/**
+ * Asks the renderer for data only the engine has (see the "requestEngineData" handler in app.js).
+ * @param {string} kind - `bitmaps`, `objectCounts` or `sgNodes`
+ * @param {string} [arg] - The request's argument (the sgnodes scope)
+ * @returns {Promise<any>} The data, or undefined when no app answered in time
+ */
+async function requestEngineData(kind, arg) {
+    if (!isAppRunning()) {
+        return undefined;
+    }
+    return new Promise((resolve) => {
+        const requestId = ++engineDataRequestId;
+        const finish = (data) => {
+            clearTimeout(timeout);
+            pendingEngineData.delete(requestId);
+            resolve(data);
+        };
+        const timeout = setTimeout(() => finish(undefined), ENGINE_DATA_TIMEOUT_MS);
+        pendingEngineData.set(requestId, finish);
+        window?.webContents.send("requestEngineData", requestId, kind, arg);
+    });
+}
+
+ipcMain.on("engineData", (_, data) => {
+    pendingEngineData.get(data?.requestId)?.(data?.data);
+});
+
+/** The renderer sends the app on load (before it is flagged running) and an empty id on exit. */
+function isAppRunning() {
+    return Boolean(currentApp?.id);
+}
+
+async function sendChanperf(req, res) {
+    const seconds = Number.parseFloat(req.query?.["duration-seconds"] ?? "1");
+    const xml = await genChanperfXml(Number.isFinite(seconds) ? seconds : 1);
+    res.setHeader("content-type", "application/xml");
+    res.send(xml);
+}
+
+async function sendR2D2Bitmaps(req, res) {
+    const data = await requestEngineData("bitmaps");
+    res.setHeader("content-type", "application/xml");
+    res.send(genR2D2BitmapsXml(data));
+}
+
+async function sendAppObjectCounts(req, res) {
+    const appID = sanitizeAppId(req.params.appID);
+    const counts = appID === currentApp?.id || appID === "dev" ? await requestEngineData("objectCounts") : undefined;
+    res.setHeader("content-type", "application/xml");
+    res.send(genAppObjectCountsXml(counts));
+}
+
+async function sendSgNodes(req, res) {
+    const { scope = "all", nodeId } = req.params;
+    const id = nodeId ?? (scope === "nodes" ? req.query?.["node-id"] : undefined);
+    const valid = id !== undefined || scope === "all" || scope === "roots";
+    const data = valid ? await requestEngineData("sgNodes", id === undefined ? scope : `nodes:${id}`) : undefined;
+    res.setHeader("content-type", "application/xml");
+    res.send(genSgNodesXml(id === undefined ? scope : "nodes", data, req.query?.count_only === "true"));
+}
+
 // Content Generation Functions
 export function genDeviceRootXml() {
     const xml = xmlbuilder.create("root").att("xmlns", "urn:schemas-upnp-org:device-1-0");
@@ -857,6 +930,172 @@ export function genAppUiXml(sceneXml) {
         lines.push("\t</topscreen>");
     }
     lines.push("</app-ui>");
+    return lines.join("\n");
+}
+
+/**
+ * Generates the `query/chanperf` response in a device's shape, measured on the simulator's renderer
+ * process, which hosts the interpreter (and every Task thread). CPU is the share of all host cores
+ * used over `durationSeconds`, as a device reports it; the user/sys split is not available, so all of
+ * it is reported as user time. Memory is the process's resident set; `limit` is the host's RAM.
+ * Like a device, a window of 0.1 s or less reports memory only.
+ * @param {number} durationSeconds - How long to sample CPU usage, clamped to 0..10 s
+ * @returns {Promise<string>} The chanperf XML string
+ */
+export async function genChanperfXml(durationSeconds) {
+    const xml = xmlbuilder.create("chanperf");
+    const pid = window?.webContents.getOSProcessId?.();
+    const sample = () => app.getAppMetrics().find((metric) => metric.pid === pid);
+    const start = isAppRunning() ? sample() : undefined;
+    if (!start) {
+        xml.ele("status", {}, "FAILED");
+        xml.ele("error", {}, "Channel not running: active UI");
+        return xml.end({ pretty: true });
+    }
+    const seconds = Math.min(Math.max(durationSeconds, 0), 10);
+    const startMs = performance.now();
+    let end = start;
+    if (seconds > 0.1) {
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        end = sample() ?? start;
+    }
+    xml.ele("timestamp", {}, `${Date.now()}`);
+    const plugin = xml.ele("plugin");
+    if (seconds > 0.1) {
+        const elapsed = (performance.now() - startMs) / 1000;
+        const cpuSeconds =
+            end.cpu.cumulativeCPUUsage === undefined
+                ? (end.cpu.percentCPUUsage / 100) * elapsed
+                : end.cpu.cumulativeCPUUsage - (start.cpu.cumulativeCPUUsage ?? 0);
+        const percent = (Math.max(cpuSeconds, 0) / elapsed / os.cpus().length) * 100;
+        const cpu = plugin.ele("cpu-percent");
+        cpu.ele("duration-seconds", {}, elapsed.toFixed(6));
+        cpu.ele("user", {}, percent.toFixed(1));
+        cpu.ele("sys", {}, "0.0");
+        const stat = plugin.ele("proc-stat");
+        const clockTicks = 100;
+        stat.ele("utime", {}, Math.round((end.cpu.cumulativeCPUUsage ?? 0) * clockTicks));
+        for (const name of ["stime", "cutime", "cstime", "minflt", "majflt", "cminflt", "cmajflt", "starttime"]) {
+            stat.ele(name, {}, 0);
+        }
+        stat.ele("state", {}, percent >= 1 ? "R" : "S");
+        stat.ele("clk-tck", {}, clockTicks);
+    }
+    const resident = end.memory.workingSetSize * 1024;
+    const memory = plugin.ele("memory");
+    memory.ele("used", {}, resident);
+    memory.ele("res", {}, resident);
+    memory.ele("anon", {}, resident);
+    memory.ele("swap", {}, 0);
+    memory.ele("file", {}, 0);
+    memory.ele("shared", {}, 0);
+    memory.ele("limit", {}, os.totalmem());
+    plugin.ele("id", {}, currentApp?.id || "dev");
+    xml.ele("status", {}, "OK");
+    return xml.end({ pretty: true });
+}
+
+/**
+ * Generates the `query/r2d2-bitmaps` response in a device's shape (keeping Roku's `sytem-memory`
+ * typo): an empty system instance, then the app's, listing the textures the engine holds.
+ * @param {object} [data] - The engine's graphics data; an empty snapshot when undefined
+ * @returns {string} The r2d2-bitmaps XML string
+ */
+export function genR2D2BitmapsXml(data) {
+    const max = data?.textureMemory?.max ?? 0;
+    const xml = xmlbuilder.create("r2d2-bitmaps");
+    xml.ele("timestamp", {}, `${data?.timestamp ?? Date.now()}`);
+    xml.ele("channel-id", {}, data?.channelId ?? currentApp?.id ?? "dev");
+    const instances = xml.ele("graphics-instances");
+    const system = instances.ele("rographics");
+    system.ele("sytem-memory").ele("used", {}, 0);
+    const systemTexture = system.ele("texture-memory");
+    systemTexture.ele("used", {}, 0);
+    systemTexture.ele("available", {}, max);
+    systemTexture.ele("max", {}, max);
+    const plugin = instances.ele("rographics");
+    plugin.ele("sytem-memory").ele("used", {}, data?.systemMemory?.used ?? 0);
+    const texture = plugin.ele("texture-memory");
+    texture.ele("used", {}, data?.textureMemory?.used ?? 0);
+    texture.ele("available", {}, data?.textureMemory?.available ?? max);
+    texture.ele("max", {}, max);
+    for (const bitmap of data?.bitmaps ?? []) {
+        const element = plugin.ele("bitmap");
+        element.ele("width", {}, bitmap.width);
+        element.ele("height", {}, bitmap.height);
+        element.ele("bpp", {}, bitmap.bpp);
+        element.ele("size", {}, bitmap.size);
+        element.ele("name", {}, bitmap.name);
+    }
+    xml.ele("status", {}, "OK");
+    return xml.end({ pretty: true });
+}
+
+/**
+ * Generates the `query/app-object-counts` response in a device's shape. The engine counts live
+ * BrightScript components by type, only while resource tracking ("Debug on Crash") is on; it has no
+ * byte sizes, so those are left out.
+ * @param {Array<{type: string, count: number}>} [counts] - The counts; undefined when no app answered
+ * @returns {string} The app-object-counts XML string
+ */
+export function genAppObjectCountsXml(counts) {
+    const xml = xmlbuilder.create("app-object-counts");
+    if (counts === undefined) {
+        xml.ele("status", {}, "FAILED");
+        xml.ele("error", {}, "Channel not running");
+        return xml.end({ pretty: true });
+    }
+    const appInfo = getActiveApp() ?? currentApp;
+    xml.ele("timestamp", {}, `${Date.now()}`);
+    xml.ele("channel-id", {}, currentApp?.id || "dev");
+    xml.ele("channel-title", {}, appInfo?.title ?? "");
+    xml.ele("channel-version", {}, appInfo?.version ?? "");
+    const outer = xml.ele("objects");
+    outer.ele(
+        "objects-count",
+        {},
+        counts.reduce((total, { count }) => total + count, 0)
+    );
+    const inner = outer.ele("objects");
+    for (const { type, count } of counts) {
+        const object = inner.ele("object");
+        object.ele("type", {}, type);
+        object.ele("count", {}, count);
+    }
+    xml.ele("status", {}, "OK");
+    return xml.end({ pretty: true });
+}
+
+/**
+ * Generates the `query/sgnodes` response in a device's shape, wrapping the node elements the engine
+ * serialized. The engine lists only nodes reachable from the scene, so `roots` holds just the scene.
+ * @param {string} scope - `all`, `roots` or `nodes`
+ * @param {{xml: string, count: number}} [data] - The node elements; undefined when no app answered
+ * @param {boolean} [countOnly] - Report only the node count, as `count_only=true` does
+ * @returns {string} The sgnodes XML string
+ */
+export function genSgNodesXml(scope, data, countOnly = false) {
+    const lines = [`<?xml version="1.0" encoding="UTF-8" ?>`, "<sgnodes>"];
+    if (data === undefined) {
+        lines.push("\t<status>FAILED</status>", "\t<error>No active app or the app did not respond</error>");
+    } else {
+        const appInfo = getActiveApp() ?? currentApp;
+        const header = xmlbuilder.create("header", { headless: true });
+        header.ele("timestamp", {}, `${Date.now()}`);
+        header.ele("channel-id", {}, currentApp?.id || "dev");
+        header.ele("channel-title", {}, appInfo?.title ?? "");
+        header.ele("channel-version", {}, appInfo?.version ?? "");
+        const fields = header.end({ pretty: true, indent: "\t" }).split("\n").slice(1, -1);
+        lines.push(...fields);
+        const tag = { all: "All_Nodes", roots: "Root_Nodes" }[scope] ?? "Nodes";
+        if (countOnly || data.count === 0) {
+            lines.push(`\t<${tag} node-count="${data.count}" />`);
+        } else {
+            lines.push(`\t<${tag} node-count="${data.count}">`, data.xml.replaceAll(/^/gm, "\t\t"), `\t</${tag}>`);
+        }
+        lines.push("\t<status>OK</status>");
+    }
+    lines.push("</sgnodes>");
     return lines.join("\n");
 }
 

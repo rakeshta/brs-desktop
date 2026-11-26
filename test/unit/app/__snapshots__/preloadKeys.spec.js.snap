@@ -35,6 +35,7 @@ exports[`IPC channel whitelists > matches their snapshots 1`] = `
   "appUi",
   "streamSocketCommand",
   "mediaPlayer",
+  "engineData",
 ]
 `;
 
@@ -78,5 +79,6 @@ exports[`IPC channel whitelists > matches their snapshots 2`] = `
   "requestAppUi",
   "streamSocketEvent",
   "requestMediaPlayer",
+  "requestEngineData",
 ]
 `;

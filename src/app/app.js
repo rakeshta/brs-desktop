@@ -488,6 +488,16 @@ api.receive("requestAppUi", async function (requestId) {
     const xml = typeof brs.requestAppUi === "function" ? await brs.requestAppUi() : undefined;
     api.send("appUi", { requestId, xml });
 });
+api.receive("requestEngineData", async function (requestId, kind, arg) {
+    // The ECP debug queries: r2d2-bitmaps, app-object-counts and sgnodes.
+    const requests = {
+        bitmaps: () => brs.requestBitmaps?.(),
+        objectCounts: () => brs.requestObjectCounts?.(),
+        sgNodes: () => brs.requestSgNodes?.(arg),
+    };
+    const data = await requests[kind]?.();
+    api.send("engineData", { requestId, data });
+});
 api.receive("mountExternalVolume", function (zipData, label = "External volume") {
     try {
         const zipBuffer = getExternalVolumeArrayBuffer(zipData);

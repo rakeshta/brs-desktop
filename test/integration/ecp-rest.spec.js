@@ -5,8 +5,8 @@
  *
  *  Licensed under the MIT License. See LICENSE in the repository root for license information.
  *--------------------------------------------------------------------------------------------*/
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { createFakeWindow, __registerWindow, ipcMain } from "../mocks/electron.js";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import { app, createFakeWindow, __registerWindow, ipcMain } from "../mocks/electron.js";
 import { makeSharedObject, makeDeviceInfo, makeEngineDeviceInfo } from "../fixtures/sharedObject.js";
 import { getFreePort } from "../helpers/freePort.js";
 import { initECP, enableECP, disableECP, subscribeECP, unsubscribeECP } from "../../src/server/ecp";
@@ -155,6 +155,111 @@ describe("ECP REST API", () => {
             const body = await (await response).text();
             expect(body).toContain("<status>FAILED</status>");
             expect(body).not.toContain("<topscreen>");
+        });
+    });
+
+    describe("debug queries", () => {
+        const runningApp = { id: "dev", title: "Test App", path: "/fixtures/apps/dev.zip", running: true };
+
+        /** Answers the next requestEngineData IPC of a kind the way the renderer does. */
+        async function answerEngineData(kind, data) {
+            await vi.waitFor(() => expect(win.sentOn("requestEngineData")).toHaveLength(1));
+            const [requestId, sentKind, arg] = win.sentOn("requestEngineData")[0].args;
+            expect(sentKind).toBe(kind);
+            ipcMain.emit("engineData", {}, { requestId, data });
+            return arg;
+        }
+
+        beforeEach(() => {
+            win.sent.length = 0;
+            ipcMain.emit("currentApp", {}, runningApp);
+        });
+
+        afterEach(() => {
+            ipcMain.emit("currentApp", {}, undefined);
+            app.getAppMetrics.mockReset();
+            app.getAppMetrics.mockReturnValue([]);
+        });
+
+        it("chanperf reports FAILED when no channel runs", async () => {
+            ipcMain.emit("currentApp", {}, { id: "", running: false });
+            const body = await (await fetch(`${base}/query/chanperf`)).text();
+            expect(body).toContain("<status>FAILED</status>");
+            expect(body).toContain("<error>Channel not running: active UI</error>");
+        });
+
+        it("chanperf measures the renderer process in the device's shape", async () => {
+            const metric = (cpuSeconds) => ({
+                pid: 4242,
+                type: "Tab",
+                cpu: { percentCPUUsage: 0, cumulativeCPUUsage: cpuSeconds, idleWakeupsPerSecond: 0 },
+                memory: { workingSetSize: 1000, peakWorkingSetSize: 1000 },
+            });
+            app.getAppMetrics.mockReturnValueOnce([metric(10)]).mockReturnValueOnce([metric(10.1)]);
+            const body = await (await fetch(`${base}/query/chanperf?duration-seconds=0.25`)).text();
+            expect(body).toContain("<status>OK</status>");
+            expect(body).toMatch(
+                /<cpu-percent>\s*<duration-seconds>0\.2\d+<\/duration-seconds>\s*<user>\d+\.\d<\/user>/
+            );
+            expect(body).toContain("<utime>1010</utime>");
+            expect(body).toContain("<clk-tck>100</clk-tck>");
+            expect(body).toContain("<res>1024000</res>");
+            expect(body).toContain("<id>dev</id>");
+        });
+
+        it("chanperf with a short window reports memory only", async () => {
+            app.getAppMetrics.mockReturnValue([
+                { pid: 4242, cpu: { percentCPUUsage: 0 }, memory: { workingSetSize: 1, peakWorkingSetSize: 1 } },
+            ]);
+            const body = await (await fetch(`${base}/query/chanperf?duration-seconds=0`)).text();
+            expect(body).toContain("<memory>");
+            expect(body).not.toContain("<cpu-percent>");
+            expect(body).not.toContain("<proc-stat>");
+        });
+
+        it("r2d2-bitmaps lists the engine's textures", async () => {
+            const response = fetch(`${base}/query/r2d2-bitmaps`);
+            await answerEngineData("bitmaps", {
+                timestamp: 1,
+                channelId: "dev",
+                systemMemory: { used: 0 },
+                textureMemory: { used: 4096, available: 95904, max: 100000 },
+                bitmaps: [{ width: 32, height: 32, bpp: 4, size: 4096, name: "pkg:/images/a.png" }],
+            });
+            const body = await (await response).text();
+            expect(body).toContain("<sytem-memory>");
+            expect(body).toContain("<name>pkg:/images/a.png</name>");
+            expect(body).toContain("<status>OK</status>");
+        });
+
+        it("app-object-counts lists the engine's counts", async () => {
+            const response = fetch(`${base}/query/app-object-counts/dev`);
+            await answerEngineData("objectCounts", [
+                { type: "roArray", count: 3 },
+                { type: "roSGNode", count: 2 },
+            ]);
+            const body = await (await response).text();
+            expect(body).toContain("<objects-count>5</objects-count>");
+            expect(body).toMatch(/<object>\s*<type>roArray<\/type>\s*<count>3<\/count>\s*<\/object>/);
+        });
+
+        it("sgnodes wraps the engine's nodes and accepts both node-id forms", async () => {
+            let response = fetch(`${base}/query/sgnodes/all`);
+            expect(await answerEngineData("sgNodes", { xml: `<MainScene bscref="0" />`, count: 1 })).toBe("all");
+            let body = await (await response).text();
+            expect(body).toContain(`<All_Nodes node-count="1">\n\t\t<MainScene bscref="0" />\n\t</All_Nodes>`);
+
+            win.sent.length = 0;
+            response = fetch(`${base}/query/sgnodes/nodes?node-id=menu`);
+            expect(await answerEngineData("sgNodes", { xml: "", count: 0 })).toBe("nodes:menu");
+            body = await (await response).text();
+            expect(body).toContain(`<Nodes node-count="0" />`);
+
+            win.sent.length = 0;
+            response = fetch(`${base}/query/sgnodes/nodes/menu?count_only=true`);
+            expect(await answerEngineData("sgNodes", { xml: "<Label />", count: 1 })).toBe("nodes:menu");
+            body = await (await response).text();
+            expect(body).toContain(`<Nodes node-count="1" />`);
         });
     });
 

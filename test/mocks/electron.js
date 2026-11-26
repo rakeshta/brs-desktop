@@ -46,6 +46,7 @@ export function createFakeWindow(id = 1) {
             setBackgroundThrottling: vi.fn(),
             capturePage: vi.fn(() => Promise.resolve({ toPNG: () => Buffer.alloc(0) })),
             executeJavaScript: vi.fn(() => Promise.resolve()),
+            getOSProcessId: vi.fn(() => 4242),
         },
         getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1280, height: 770 })),
         setBounds: vi.fn(),
@@ -146,6 +147,7 @@ export const app = {
     whenReady: vi.fn(() => Promise.resolve()),
     requestSingleInstanceLock: vi.fn(() => true),
     setAsDefaultProtocolClient: vi.fn(),
+    getAppMetrics: vi.fn(() => []),
     applicationMenu: makeDefaultApplicationMenu(),
     /**
      * Point `app.getPath()` at a throwaway directory so tests never touch the real profile

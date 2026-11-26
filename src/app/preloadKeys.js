@@ -49,6 +49,7 @@ const SEND_CHANNELS = [
     "appUi",
     "streamSocketCommand",
     "mediaPlayer",
+    "engineData",
 ];
 
 // Channels the renderer may listen on. Every entry needs a matching webContents.send()
@@ -92,6 +93,7 @@ const RECEIVE_CHANNELS = [
     "requestAppUi",
     "streamSocketEvent",
     "requestMediaPlayer",
+    "requestEngineData",
 ];
 
 /**
