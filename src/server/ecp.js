@@ -45,6 +45,15 @@ let wss;
 const APP_ID_UNSAFE = /[^a-zA-Z0-9_\-.]/g;
 const sanitizeAppId = (id) => (id ?? "").replaceAll(APP_ID_UNSAFE, "");
 
+// restana leaves path params percent-encoded, and ECP clients encode Lit_ characters (Lit_%20 is a space).
+function decodeKey(key) {
+    try {
+        return decodeURIComponent(key);
+    } catch {
+        return key;
+    }
+}
+
 ipcMain.on("currentApp", (_, data) => {
     currentApp = data;
 });
@@ -431,17 +440,17 @@ function sendExitApp(req, res) {
 }
 
 function sendKeyDown(req, res) {
-    window.webContents.send("postKeyDown", req.params.key);
+    window.webContents.send("postKeyDown", decodeKey(req.params.key));
     res.end();
 }
 
 function sendKeyUp(req, res) {
-    window.webContents.send("postKeyUp", req.params.key);
+    window.webContents.send("postKeyUp", decodeKey(req.params.key));
     res.end();
 }
 
 function sendKeyPress(req, res) {
-    window.webContents.send("postKeyPress", req.params.key);
+    window.webContents.send("postKeyPress", decodeKey(req.params.key));
     res.end();
 }
 

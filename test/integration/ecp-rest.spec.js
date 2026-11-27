@@ -279,6 +279,16 @@ describe("ECP REST API", () => {
             expect(win.sentOn("postKeyUp")[0].args[0]).toBe("select");
         });
 
+        it("decodes percent-encoded literal keys", async () => {
+            win.sent.length = 0;
+            await fetch(`${base}/keypress/Lit_%20`, { method: "POST" });
+            await fetch(`${base}/keypress/Lit_%C3%A9`, { method: "POST" });
+            await fetch(`${base}/keydown/Lit_%40`, { method: "POST" });
+            await fetch(`${base}/keypress/Lit_%`, { method: "POST" });
+            expect(win.sentOn("postKeyPress").map((s) => s.args[0])).toEqual(["Lit_ ", "Lit_é", "Lit_%"]);
+            expect(win.sentOn("postKeyDown")[0].args[0]).toBe("Lit_@");
+        });
+
         it("notifies observers of a launch, carrying the deep-link query", async () => {
             const observer = vi.fn();
             subscribeECP("launch-test", observer);
