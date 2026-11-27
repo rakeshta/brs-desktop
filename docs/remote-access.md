@@ -13,6 +13,14 @@ When that option is disabled:
 
 The change is applied immediately to the services that are already running, and any connection already open from another machine is dropped. Because **SSDP** is turned off, the [VSCode BrightScript Extension](vscode-integration.md) will no longer discover the simulator automatically while this option is disabled — connecting to `127.0.0.1` still works.
 
+## Pointing Roku Tooling at the Simulator
+
+Tools written for a Roku device (deploy scripts, test runners, ECP clients, MCP servers) work with the simulator once you give them its address in place of the device's, usually through a setting such as `ROKU_IP`. For most of them `localhost` (or `127.0.0.1`) is enough.
+
+Some tools also start a service on your computer that the running app has to call back to, such as a local API proxy or a mock server, and they work out the callback address from the device's address. With a loopback address they cannot tell which network interface faces the device, and some refuse it outright. For those, set the address to your computer's LAN IP instead, for example the one `ipconfig getifaddr en0` prints on macOS. The simulator then behaves exactly like a device on the network, and the callback address the tool picks is one the app can reach.
+
+Requests sent to your own LAN IP do not come from `localhost`, so keep **Allow connections from other devices on the network** enabled while doing this.
+
 ## Application Installer
 
 This service allows you to remotely _side load_ an app in the simulator, it has a web interface that can be accessed using a browser, or any _HTTP_ client application. It also has a `Utilities` option where the user can request a screenshot of the currently running app.
