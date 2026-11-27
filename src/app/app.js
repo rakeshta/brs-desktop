@@ -489,9 +489,12 @@ api.receive("requestAppUi", async function (requestId) {
     api.send("appUi", { requestId, xml });
 });
 api.receive("requestEngineData", async function (requestId, kind, arg) {
-    // The ECP debug queries: r2d2-bitmaps, app-object-counts and sgnodes.
+    // The ECP debug queries (r2d2-bitmaps, app-object-counts, sgnodes, graphics-frame-rate) and the
+    // dev console's sgperf.
     const requests = {
         bitmaps: () => brs.requestBitmaps?.(),
+        frameRate: async () => brs.getFrameRate?.(),
+        sgPerf: async () => brs.sgPerf?.(arg),
         objectCounts: () => brs.requestObjectCounts?.(),
         sgNodes: () => brs.requestSgNodes?.(arg),
     };

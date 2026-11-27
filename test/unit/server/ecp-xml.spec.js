@@ -228,11 +228,16 @@ describe("ECP payload builders", () => {
             vi.useFakeTimers();
             vi.setSystemTime(new Date("2026-07-25T12:00:00Z"));
             try {
-                expect(genGraphicsFrameRate(false)).toBe(genGraphicsFrameRate(false));
-                expect(genGraphicsFrameRate(false)).toMatchSnapshot();
+                expect(genGraphicsFrameRate(undefined, false)).toBe(genGraphicsFrameRate(undefined, false));
+                expect(genGraphicsFrameRate(undefined, false)).toMatchSnapshot();
             } finally {
                 vi.useRealTimers();
             }
+        });
+
+        it("reports the engine's frame rate with a device's six decimals", () => {
+            expect(genGraphicsFrameRate(4.6014571, false)).toContain("<fps>4.601457</fps>");
+            expect(genGraphicsFrameRate(Number.NaN, false)).toContain("<fps>0.000000</fps>");
         });
     });
 

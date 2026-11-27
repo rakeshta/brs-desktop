@@ -12,7 +12,15 @@ import { getPressKey } from "./debugKeys";
 import { isLocalhostAddress, destroyRemoteClients, getRokuOS, splitCommand } from "../helpers/util";
 import { reloadDevice } from "../helpers/window";
 import { checkMenuItem } from "../menu/menuService";
+import { requestEngineData } from "./engineData";
+import { isAppRunning, sampleChanperf } from "./ecp";
+import { formatBitmaps, formatChanperf, formatFree } from "./debugPerf";
+import { writeConsole } from "./telnet";
 import * as telnet from "net";
+import os from "node:os";
+
+/** How long `chanperf` samples CPU usage for each line it prints. */
+const CHANPERF_SAMPLE_SECONDS = 0.25;
 
 let server;
 let device;
@@ -25,6 +33,7 @@ let typeQueue = [];
 let isTyping = false;
 let rendezvousTrackingEnabled = false;
 let localOnly = false;
+let chanperfTimer;
 
 let debugEnabled = false;
 /** @returns {boolean} - True while the server is bound */
@@ -96,6 +105,7 @@ export function disableDebugServer() {
             clientId = 0;
             clients = new Map();
         }
+        stopChanperfRepeat();
         debugEnabled = false;
         notifyAll("enabled", false);
     }
@@ -176,7 +186,11 @@ const commandHandlers = {
     genkey: handleGenkey,
     showkey: handleShowkey,
     fps_display: handleFpsDisplay,
+    chanperf: handleChanperf,
     clear_launch_caches: handleClearLaunchCaches,
+    free: handleFree,
+    r2d2_bitmaps: handleR2D2Bitmaps,
+    sgperf: handleSgPerf,
     "bsprof-status": handleBsprof,
     "bsprof-pause": handleBsprof,
     "bsprof-resume": handleBsprof,
@@ -246,8 +260,85 @@ function handleBsprof(arg, client) {
     client.write("No profiling session\r\n");
 }
 
+/**
+ * Writes an asynchronous command's output, then the prompt the command suppressed.
+ * @param {object} client - The client socket
+ * @param {Promise<string>} output - The command's output
+ * @returns {symbol} - SUPPRESS_PROMPT
+ */
+function writeLater(client, output) {
+    output.then((text) => {
+        if (!client.destroyed) {
+            client.write(`${text}>`);
+        }
+    });
+    return SUPPRESS_PROMPT;
+}
+
+function handleChanperf(arg, client) {
+    const match = /^-r\s+(\d+)$/.exec(arg);
+    if (arg && !match) {
+        client.write("usage: chanperf [-r <repeat-seconds>]\r\n");
+        return undefined;
+    }
+    stopChanperfRepeat();
+    const seconds = match ? Number(match[1]) : 0;
+    if (seconds > 0) {
+        chanperfTimer = setInterval(async () => {
+            const perf = await sampleChanperf(CHANPERF_SAMPLE_SECONDS, window);
+            writeConsole(formatChanperf(perf, seconds));
+        }, seconds * 1000);
+        return undefined;
+    }
+    if (match) {
+        return undefined;
+    }
+    return writeLater(
+        client,
+        sampleChanperf(CHANPERF_SAMPLE_SECONDS, window).then((perf) => formatChanperf(perf))
+    );
+}
+
+function stopChanperfRepeat() {
+    clearInterval(chanperfTimer);
+    chanperfTimer = undefined;
+}
+
+function handleFree(arg, client) {
+    client.write(formatFree(os.totalmem(), os.freemem()));
+}
+
+function handleR2D2Bitmaps(arg, client) {
+    return writeLater(
+        client,
+        requestBitmaps().then((data) => formatBitmaps(data, "RoGraphics instance (app)"))
+    );
+}
+
 function handleLoadedTextures(arg, client) {
-    client.write("loaded_textures only works when a Scene Graph screen is displayed\r\n");
+    if (arg === "overlay") {
+        client.write("No textures loaded in the overlay RenderContext\r\n");
+        return undefined;
+    }
+    return writeLater(
+        client,
+        requestBitmaps().then((data) => formatBitmaps(data, "Loaded textures (main RenderContext)"))
+    );
+}
+
+async function requestBitmaps() {
+    return isAppRunning() ? requestEngineData(window, "bitmaps") : undefined;
+}
+
+function handleSgPerf(arg, client) {
+    if (!["start", "clear", "report", "stop"].includes(arg)) {
+        client.write("usage: sgperf start|clear|report|stop\r\n");
+        return undefined;
+    }
+    return writeLater(
+        client,
+        requestEngineData(window, "sgPerf", arg).then((text) => text ?? "sgperf: the simulator did not respond\r\n")
+    );
 }
 
 function handleLogRendezvous(arg, client) {

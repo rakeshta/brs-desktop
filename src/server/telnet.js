@@ -79,6 +79,15 @@ export function enableTelnet(win, port = TELNET_PORT, { localOnly: lo = false } 
     server.listen(port);
 }
 
+/**
+ * Writes main-process output to every remote console client, as the dev console's repeating
+ * commands (`chanperf -r`) do on a device.
+ * @param {string} text - The text to write
+ */
+export function writeConsole(text) {
+    clients.forEach((client) => client.write(text));
+}
+
 export function disableTelnet() {
     if (telnetEnabled) {
         if (server) {

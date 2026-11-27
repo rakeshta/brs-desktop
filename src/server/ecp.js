@@ -9,6 +9,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import { isValidIP, isLocalhostAddress, getRokuOS } from "../helpers/util";
 import { ECP_PORT, ICONS_DIR, SSDP_PORT } from "../constants";
 import { iconFileName } from "../helpers/hash"; // also installs String.prototype.hashCode, used by genAppRegistry
+import { requestEngineData } from "./engineData";
 import { Server as SSDP } from "@lvcabral/node-ssdp";
 import xmlbuilder from "xmlbuilder";
 import fs from "node:fs";
@@ -405,9 +406,10 @@ function sendRegistry(req, res) {
     res.send(genAppRegistry(sanitizeAppId(req.params.appID), false));
 }
 
-function sendGraphicsFrameRate(req, res) {
+async function sendGraphicsFrameRate(req, res) {
+    const fps = await requestAppData("frameRate");
     res.setHeader("content-type", "application/xml");
-    res.send(genGraphicsFrameRate(false));
+    res.send(genGraphicsFrameRate(fps, false));
 }
 
 function sendAppState(req, res) {
@@ -527,39 +529,18 @@ ipcMain.on("appUi", (_, data) => {
     pendingAppUi.get(data?.requestId)?.(data?.xml);
 });
 
-const ENGINE_DATA_TIMEOUT_MS = 3000;
-const pendingEngineData = new Map();
-let engineDataRequestId = 0;
-
 /**
- * Asks the renderer for data only the engine has (see the "requestEngineData" handler in app.js).
- * @param {string} kind - `bitmaps`, `objectCounts` or `sgNodes`
+ * Asks the running app's engine for data only it has.
+ * @param {string} kind - `bitmaps`, `objectCounts`, `sgNodes` or `frameRate`
  * @param {string} [arg] - The request's argument (the sgnodes scope)
  * @returns {Promise<any>} The data, or undefined when no app answered in time
  */
-async function requestEngineData(kind, arg) {
-    if (!isAppRunning()) {
-        return undefined;
-    }
-    return new Promise((resolve) => {
-        const requestId = ++engineDataRequestId;
-        const finish = (data) => {
-            clearTimeout(timeout);
-            pendingEngineData.delete(requestId);
-            resolve(data);
-        };
-        const timeout = setTimeout(() => finish(undefined), ENGINE_DATA_TIMEOUT_MS);
-        pendingEngineData.set(requestId, finish);
-        window?.webContents.send("requestEngineData", requestId, kind, arg);
-    });
+async function requestAppData(kind, arg) {
+    return isAppRunning() ? requestEngineData(window, kind, arg) : undefined;
 }
 
-ipcMain.on("engineData", (_, data) => {
-    pendingEngineData.get(data?.requestId)?.(data?.data);
-});
-
 /** The renderer sends the app on load (before it is flagged running) and an empty id on exit. */
-function isAppRunning() {
+export function isAppRunning() {
     return Boolean(currentApp?.id);
 }
 
@@ -571,14 +552,14 @@ async function sendChanperf(req, res) {
 }
 
 async function sendR2D2Bitmaps(req, res) {
-    const data = await requestEngineData("bitmaps");
+    const data = await requestAppData("bitmaps");
     res.setHeader("content-type", "application/xml");
     res.send(genR2D2BitmapsXml(data));
 }
 
 async function sendAppObjectCounts(req, res) {
     const appID = sanitizeAppId(req.params.appID);
-    const counts = appID === currentApp?.id || appID === "dev" ? await requestEngineData("objectCounts") : undefined;
+    const counts = appID === currentApp?.id || appID === "dev" ? await requestAppData("objectCounts") : undefined;
     res.setHeader("content-type", "application/xml");
     res.send(genAppObjectCountsXml(counts));
 }
@@ -587,7 +568,7 @@ async function sendSgNodes(req, res) {
     const { scope = "all", nodeId } = req.params;
     const id = nodeId ?? (scope === "nodes" ? req.query?.["node-id"] : undefined);
     const valid = id !== undefined || scope === "all" || scope === "roots";
-    const data = valid ? await requestEngineData("sgNodes", id === undefined ? scope : `nodes:${id}`) : undefined;
+    const data = valid ? await requestAppData("sgNodes", id === undefined ? scope : `nodes:${id}`) : undefined;
     res.setHeader("content-type", "application/xml");
     res.send(genSgNodesXml(id === undefined ? scope : "nodes", data, req.query?.count_only === "true"));
 }
@@ -865,10 +846,16 @@ export function genAppRegistry(plugin, encrypt) {
     return encrypt ? Buffer.from(strXml).toString("base64") : strXml;
 }
 
-export function genGraphicsFrameRate(encrypt) {
+/**
+ * Generates the `query/graphics-frame-rate` response.
+ * @param {number|undefined} fps - The frames per second the app rendered, undefined when no app answered
+ * @param {boolean} encrypt - Whether to return the XML base64 encoded
+ * @returns {string} The graphics-frame-rate XML string
+ */
+export function genGraphicsFrameRate(fps, encrypt) {
     try {
         const xml = xmlbuilder.create("graphics-frame-rate");
-        xml.ele("fps", {}, "0.000000");
+        xml.ele("fps", {}, (Number.isFinite(fps) ? fps : 0).toFixed(6));
         xml.ele("timestamp", {}, `${Date.now()}`);
         xml.ele("status", {}, "OK");
         const strXml = xml.end({ pretty: true });
@@ -953,55 +940,75 @@ export function genAppUiXml(sceneXml) {
  */
 export async function genChanperfXml(durationSeconds) {
     const xml = xmlbuilder.create("chanperf");
-    const pid = window?.webContents.getOSProcessId?.();
-    const sample = () => app.getAppMetrics().find((metric) => metric.pid === pid);
-    const start = isAppRunning() ? sample() : undefined;
-    if (!start) {
+    const perf = await sampleChanperf(durationSeconds);
+    if (!perf) {
         xml.ele("status", {}, "FAILED");
         xml.ele("error", {}, "Channel not running: active UI");
         return xml.end({ pretty: true });
     }
+    xml.ele("timestamp", {}, `${Date.now()}`);
+    const plugin = xml.ele("plugin");
+    if (perf.cpu) {
+        const cpu = plugin.ele("cpu-percent");
+        cpu.ele("duration-seconds", {}, perf.cpu.seconds.toFixed(6));
+        cpu.ele("user", {}, perf.cpu.percent.toFixed(1));
+        cpu.ele("sys", {}, "0.0");
+        const stat = plugin.ele("proc-stat");
+        const clockTicks = 100;
+        stat.ele("utime", {}, Math.round(perf.cpu.cumulativeSeconds * clockTicks));
+        for (const name of ["stime", "cutime", "cstime", "minflt", "majflt", "cminflt", "cmajflt", "starttime"]) {
+            stat.ele(name, {}, 0);
+        }
+        stat.ele("state", {}, perf.cpu.percent >= 1 ? "R" : "S");
+        stat.ele("clk-tck", {}, clockTicks);
+    }
+    const memory = plugin.ele("memory");
+    memory.ele("used", {}, perf.memory.used);
+    memory.ele("res", {}, perf.memory.used);
+    memory.ele("anon", {}, perf.memory.used);
+    memory.ele("swap", {}, 0);
+    memory.ele("file", {}, 0);
+    memory.ele("shared", {}, 0);
+    memory.ele("limit", {}, perf.memory.limit);
+    plugin.ele("id", {}, currentApp?.id || "dev");
+    xml.ele("status", {}, "OK");
+    return xml.end({ pretty: true });
+}
+
+/**
+ * Measures the renderer process, which hosts the interpreter and every Task thread, for `chanperf`.
+ * @param {number} durationSeconds - How long to sample CPU usage, clamped to 0..10 s; 0.1 s or
+ *   less measures memory only
+ * @param {Electron.BrowserWindow} [win] - The simulator window, when ECP was not enabled with one
+ * @returns {Promise<{cpu?: {seconds: number, percent: number, cumulativeSeconds: number},
+ *   memory: {used: number, limit: number}}|undefined>} The figures, or undefined when no app runs
+ */
+export async function sampleChanperf(durationSeconds, win = window) {
+    const pid = win?.webContents.getOSProcessId?.();
+    const sample = () => app.getAppMetrics().find((metric) => metric.pid === pid);
+    const start = isAppRunning() ? sample() : undefined;
+    if (!start) {
+        return undefined;
+    }
     const seconds = Math.min(Math.max(durationSeconds, 0), 10);
     const startMs = performance.now();
     let end = start;
+    let cpu;
     if (seconds > 0.1) {
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
         end = sample() ?? start;
-    }
-    xml.ele("timestamp", {}, `${Date.now()}`);
-    const plugin = xml.ele("plugin");
-    if (seconds > 0.1) {
         const elapsed = (performance.now() - startMs) / 1000;
         const cpuSeconds =
             end.cpu.cumulativeCPUUsage === undefined
                 ? (end.cpu.percentCPUUsage / 100) * elapsed
                 : end.cpu.cumulativeCPUUsage - (start.cpu.cumulativeCPUUsage ?? 0);
-        const percent = (Math.max(cpuSeconds, 0) / elapsed / os.cpus().length) * 100;
-        const cpu = plugin.ele("cpu-percent");
-        cpu.ele("duration-seconds", {}, elapsed.toFixed(6));
-        cpu.ele("user", {}, percent.toFixed(1));
-        cpu.ele("sys", {}, "0.0");
-        const stat = plugin.ele("proc-stat");
-        const clockTicks = 100;
-        stat.ele("utime", {}, Math.round((end.cpu.cumulativeCPUUsage ?? 0) * clockTicks));
-        for (const name of ["stime", "cutime", "cstime", "minflt", "majflt", "cminflt", "cmajflt", "starttime"]) {
-            stat.ele(name, {}, 0);
-        }
-        stat.ele("state", {}, percent >= 1 ? "R" : "S");
-        stat.ele("clk-tck", {}, clockTicks);
+        cpu = {
+            seconds: elapsed,
+            percent: (Math.max(cpuSeconds, 0) / elapsed / os.cpus().length) * 100,
+            cumulativeSeconds: end.cpu.cumulativeCPUUsage ?? 0,
+        };
     }
-    const resident = end.memory.workingSetSize * 1024;
-    const memory = plugin.ele("memory");
-    memory.ele("used", {}, resident);
-    memory.ele("res", {}, resident);
-    memory.ele("anon", {}, resident);
-    memory.ele("swap", {}, 0);
-    memory.ele("file", {}, 0);
-    memory.ele("shared", {}, 0);
-    memory.ele("limit", {}, os.totalmem());
-    plugin.ele("id", {}, currentApp?.id || "dev");
-    xml.ele("status", {}, "OK");
-    return xml.end({ pretty: true });
+    return { cpu, memory: { used: end.memory.workingSetSize * 1024, limit: os.totalmem() } };
 }
 
 /**
