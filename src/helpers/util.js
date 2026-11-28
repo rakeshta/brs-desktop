@@ -296,7 +296,7 @@ export function getRokuOS(firmware, version = true, full = false) {
 /*
  * Function to get the user agent a Roku device sends with its HTTP requests
  * @param {string} firmware - The firmware version
- * @returns {string} - The user agent, e.g. "Roku/DVP-12.0 (12.0.0.4171-29)", or "" when the firmware can't be decoded
+ * @returns {string} - The user agent, e.g. "Roku/DVP-15.0 (15.0.4.5531-48)" for firmware "48G.04E05531A", or "" when the firmware can't be decoded
  */
 export function getRokuUserAgent(firmware) {
     const version = getRokuOS(firmware, true, true);
