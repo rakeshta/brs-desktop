@@ -13,7 +13,7 @@ import { ipcMain } from "electron";
 // for the command and event contract) and this module answers with events on "streamSocketEvent".
 // Each id is one listener or one client; a listener numbers the connections it accepts by connId.
 
-/** @type {Map<string, {id: string, sender: Electron.WebContents, server?: net.Server, client?: net.Socket, connections: Map<number, net.Socket>, nextConnId: number}>} */
+/** @type {Map<string, {id: string, sender: Electron.WebContents, server?: net.Server, client?: net.Socket, pending?: net.Socket, connections: Map<number, net.Socket>, nextConnId: number}>} */
 const sockets = new Map();
 const watchedSenders = new WeakSet();
 
@@ -72,17 +72,24 @@ export function closeAllStreamSockets(sender) {
 
 function listen(sender, { id, seq, host, port, backlog }) {
     const entry = register(sender, id);
-    const server = net.createServer((socket) => {
+    // Half-open, as a device's sockets are: a client that ends its sends still gets the reply.
+    const server = net.createServer({ allowHalfOpen: true }, (socket) => {
         const connId = entry.nextConnId++;
         entry.connections.set(connId, socket);
         wire(entry, socket, connId);
-        emit(entry, { type: "accept", connId, host: socket.remoteAddress, port: socket.remotePort });
+        emit(entry, { type: "accept", connId, host: peerHost(socket.remoteAddress), port: socket.remotePort });
     });
-    server.once("error", (err) => {
-        if (!server.listening) {
-            sockets.delete(id);
-            emit(entry, { type: "ack", seq, ok: false, error: err.code ?? String(err) });
+    // Kept for the server's life: an error without a listener would crash the main process.
+    server.on("error", (err) => {
+        const error = err.code ?? String(err);
+        if (server.listening) {
+            emit(entry, { type: "error", error });
+            return;
         }
+        if (sockets.get(id) === entry) {
+            sockets.delete(id);
+        }
+        emit(entry, { type: "ack", seq, ok: false, error });
     });
     server.listen({ host: host || undefined, port: port || 0, backlog: backlog || 511 }, () => {
         entry.server = server;
@@ -92,7 +99,10 @@ function listen(sender, { id, seq, host, port, backlog }) {
 
 function connect(sender, { id, seq, host, port, timeoutMs }) {
     const entry = register(sender, id);
-    const socket = net.connect({ host, port });
+    const socket = net.connect({ host, port, allowHalfOpen: true });
+    // Reachable from the entry while connecting, so a close before it connects destroys it.
+    entry.pending = socket;
+    const current = () => sockets.get(id) === entry;
     let settled = false;
     const settle = (ack) => {
         if (!settled) {
@@ -103,20 +113,30 @@ function connect(sender, { id, seq, host, port, timeoutMs }) {
     };
     const timer = setTimeout(() => {
         socket.destroy();
-        sockets.delete(id);
+        if (current()) {
+            sockets.delete(id);
+        }
         settle({ ok: false, error: "ETIMEDOUT" });
     }, timeoutMs || 8000);
     socket.once("connect", () => {
+        entry.pending = undefined;
+        if (!current()) {
+            socket.destroy();
+            return;
+        }
         entry.client = socket;
         wire(entry, socket);
         settle({ ok: true });
     });
     socket.once("error", (err) => {
         if (!entry.client) {
-            sockets.delete(id);
+            if (current()) {
+                sockets.delete(id);
+            }
             settle({ ok: false, error: err.code ?? String(err) });
         }
     });
+    socket.once("close", () => settle({ ok: false, error: "ECONNABORTED" }));
 }
 
 function close(id, connId) {
@@ -130,6 +150,7 @@ function close(id, connId) {
         return;
     }
     sockets.delete(id);
+    entry.pending?.destroy();
     entry.server?.close();
     entry.client?.end();
     for (const socket of entry.connections.values()) {
@@ -160,6 +181,15 @@ function wire(entry, socket, connId) {
     if (connId !== undefined) {
         socket.on("close", () => entry.connections.delete(connId));
     }
+}
+
+/**
+ * A dual-stack listener reports IPv4 peers as IPv4-mapped IPv6 (`::ffff:1.2.3.4`); a device reports `1.2.3.4`.
+ * @param {string | undefined} address - The socket's remote address
+ * @returns {string} The address as a device reports it
+ */
+function peerHost(address) {
+    return String(address ?? "").replace(/^::ffff:/, "");
 }
 
 function socketFor(id, connId) {

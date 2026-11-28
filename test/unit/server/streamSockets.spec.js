@@ -97,6 +97,60 @@ describe("roStreamSocket provider", () => {
         expect(Buffer.from(data.dataBase64, "base64").toString()).toBe("hi");
     });
 
+    it("still sends to a client that has ended its side", async () => {
+        const port = await listenOnFreePort();
+        const client = net.connect({ host: "127.0.0.1", port, allowHalfOpen: true });
+        const received = [];
+        client.on("data", (chunk) => received.push(chunk.toString()));
+        const clientEnded = new Promise((resolve) => client.on("end", resolve));
+
+        const { connId } = await sender.next("accept");
+        client.end("request");
+        await sender.next("end");
+        handleStreamSocketCommand(sender, {
+            streamSocketCommand: "send",
+            id: "listener",
+            connId,
+            dataBase64: Buffer.from("reply").toString("base64"),
+        });
+        handleStreamSocketCommand(sender, { streamSocketCommand: "close", id: "listener", connId });
+        await clientEnded;
+        expect(received.join("")).toBe("reply");
+        expect(sender.events.find((event) => event.type === "error")).toBeUndefined();
+    });
+
+    it("reports an IPv4 peer of a dual-stack listener as IPv4", async () => {
+        sender = fakeSender();
+        handleStreamSocketCommand(sender, { streamSocketCommand: "listen", id: "dual", seq: 1, host: "::", port: 0 });
+        const ack = await sender.next("ack");
+        if (!ack.ok) {
+            return; // The host has no IPv6.
+        }
+        const client = net.connect({ host: "127.0.0.1", port: ack.boundPort });
+        const accepted = await sender.next("accept");
+        client.destroy();
+        expect(accepted.host).toBe("127.0.0.1");
+    });
+
+    it("abandons a connect that is closed before it completes", async () => {
+        const port = await listenOnFreePort();
+        handleStreamSocketCommand(sender, {
+            streamSocketCommand: "connect",
+            id: "client",
+            seq: 3,
+            host: "127.0.0.1",
+            port,
+        });
+        handleStreamSocketCommand(sender, { streamSocketCommand: "close", id: "client" });
+        expect(await sender.next("ack")).toMatchObject({ id: "client", seq: 3, ok: false, error: "ECONNABORTED" });
+        handleStreamSocketCommand(sender, {
+            streamSocketCommand: "send",
+            id: "client",
+            dataBase64: Buffer.from("late").toString("base64"),
+        });
+        expect(sender.events.find((event) => event.type === "data")).toBeUndefined();
+    });
+
     it("stops listening when the owning renderer goes away", async () => {
         const port = await listenOnFreePort();
         closeAllStreamSockets(sender);
