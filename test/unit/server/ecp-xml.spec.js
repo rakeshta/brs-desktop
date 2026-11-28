@@ -22,6 +22,8 @@ import {
     genGraphicsFrameRate,
     genSgRendezvousStatusXml,
     genSgRendezvousQueryXml,
+    genAppUiXml,
+    genSgNodesXml,
     getMacAddress,
     getModelName,
 } from "../../../src/server/ecp";
@@ -323,6 +325,26 @@ describe("ECP payload builders", () => {
         it("reports tracking-enabled false when tracking is off", () => {
             const xml = genSgRendezvousQueryXml([], 0, false);
             expect(xml).toContain("<tracking-enabled>false</tracking-enabled>");
+        });
+    });
+
+    describe("genAppUiXml and genSgNodesXml failures", () => {
+        it("words an unanswered query as a busy device does", () => {
+            expect(genAppUiXml(undefined)).toContain("<error>Plugin RPC event timed out</error>");
+            expect(genSgNodesXml("all", undefined)).toContain("<error>Plugin RPC event timed out</error>");
+        });
+
+        it("says when no app is running", () => {
+            expect(genAppUiXml(undefined, "notRunning")).toContain("<error>Channel not running</error>");
+            expect(genSgNodesXml("all", undefined, false, "notRunning")).toContain(
+                "<error>Channel not running</error>"
+            );
+        });
+
+        it("rejects an unknown sgnodes scope", () => {
+            const xml = genSgNodesXml("bogus", undefined, false, "invalid");
+            expect(xml).toContain("<status>FAILED</status>");
+            expect(xml).toContain("<error>Invalid argument</error>");
         });
     });
 

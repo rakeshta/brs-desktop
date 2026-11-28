@@ -63,7 +63,7 @@ export function buildCorsHeaders(details, pending = {}) {
     // which origins a sideloaded channel's roUrlTransfer.EnableCookies() calls should still be
     // allowed to reach, which this app has never restricted for non-credentialed requests either.
     responseHeaders["Access-Control-Allow-Credentials"] = ["true"];
-    responseHeaders["Access-Control-Allow-Methods"] = ["GET, POST, PUT, DELETE, HEAD, OPTIONS"];
+    responseHeaders["Access-Control-Allow-Methods"] = ["GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS"];
     responseHeaders["Access-Control-Allow-Headers"] = [pending.requestedHeaders || "*"];
     const response = { responseHeaders };
     // A cross-origin request with a non-simple header (e.g. roUrlTransfer's custom headers)

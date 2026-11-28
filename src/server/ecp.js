@@ -513,12 +513,15 @@ const pendingAppUi = new Map();
 let appUiRequestId = 0;
 
 function sendAppUi(req, res) {
+    if (!isAppRunning()) {
+        sendQueryXml(res, genAppUiXml(undefined, "notRunning"));
+        return;
+    }
     const requestId = ++appUiRequestId;
     const reply = (sceneXml) => {
         clearTimeout(timeout);
         pendingAppUi.delete(requestId);
-        res.setHeader("content-type", "application/xml");
-        res.send(genAppUiXml(sceneXml));
+        sendQueryXml(res, genAppUiXml(sceneXml, queryFailure()), sceneXml === undefined);
     };
     const timeout = setTimeout(() => reply(undefined), APP_UI_TIMEOUT_MS);
     pendingAppUi.set(requestId, reply);
@@ -544,6 +547,32 @@ export function isAppRunning() {
     return Boolean(currentApp?.id);
 }
 
+/** Why an engine query got no data, worded as a device words it. */
+const QUERY_ERRORS = {
+    notRunning: "Channel not running",
+    timeout: "Plugin RPC event timed out",
+    invalid: "Invalid argument",
+};
+
+/** @returns {"notRunning"|"timeout"} Why the running app's engine sent no data */
+function queryFailure() {
+    return isAppRunning() ? "timeout" : "notRunning";
+}
+
+/**
+ * Sends a query's XML. A device answers a query the busy app did not get to with HTTP 202.
+ * @param {object} res - The HTTP response object
+ * @param {string} xml - The response body
+ * @param {boolean} [timedOut] - Whether the app did not answer in time
+ */
+function sendQueryXml(res, xml, timedOut = false) {
+    res.setHeader("content-type", "application/xml");
+    if (timedOut && isAppRunning()) {
+        res.statusCode = 202;
+    }
+    res.send(xml);
+}
+
 async function sendChanperf(req, res) {
     const seconds = Number.parseFloat(req.query?.["duration-seconds"] ?? "1");
     const xml = await genChanperfXml(Number.isFinite(seconds) ? seconds : 1);
@@ -565,12 +594,14 @@ async function sendAppObjectCounts(req, res) {
 }
 
 async function sendSgNodes(req, res) {
-    const { scope = "all", nodeId } = req.params;
+    const { scope = "all" } = req.params;
+    const nodeId = req.params.nodeId === undefined ? undefined : decodeKey(req.params.nodeId);
     const id = nodeId ?? (scope === "nodes" ? req.query?.["node-id"] : undefined);
     const valid = id !== undefined || scope === "all" || scope === "roots";
     const data = valid ? await requestAppData("sgNodes", id === undefined ? scope : `nodes:${id}`) : undefined;
-    res.setHeader("content-type", "application/xml");
-    res.send(genSgNodesXml(id === undefined ? scope : "nodes", data, req.query?.count_only === "true"));
+    const failure = valid ? queryFailure() : "invalid";
+    const xml = genSgNodesXml(id === undefined ? scope : "nodes", data, req.query?.count_only === "true", failure);
+    sendQueryXml(res, xml, data === undefined && failure === "timeout");
 }
 
 // Content Generation Functions
@@ -905,12 +936,13 @@ export function genSgRendezvousStatusXml(enabled) {
  * Generates the `query/app-ui` response around the scene element the engine serialized.
  * @param {string|undefined} sceneXml - The scene element, empty when no scene is shown, or undefined
  *   when no app is running or the engine did not answer in time
+ * @param {"notRunning"|"timeout"} [failure] - Why there is no scene element
  * @returns {string} The app-ui XML string
  */
-export function genAppUiXml(sceneXml) {
+export function genAppUiXml(sceneXml, failure = "timeout") {
     const lines = [`<?xml version="1.0" encoding="UTF-8" ?>`, "<app-ui>"];
     if (sceneXml === undefined) {
-        lines.push("\t<status>FAILED</status>", "\t<error>No active app or the app did not respond</error>");
+        lines.push("\t<status>FAILED</status>", `\t<error>${QUERY_ERRORS[failure]}</error>`);
     } else {
         const app = getActiveApp() ?? currentApp;
         const plugin = xmlbuilder
@@ -1088,12 +1120,13 @@ export function genAppObjectCountsXml(counts) {
  * @param {string} scope - `all`, `roots` or `nodes`
  * @param {{xml: string, count: number}} [data] - The node elements; undefined when no app answered
  * @param {boolean} [countOnly] - Report only the node count, as `count_only=true` does
+ * @param {"notRunning"|"timeout"|"invalid"} [failure] - Why there is no data
  * @returns {string} The sgnodes XML string
  */
-export function genSgNodesXml(scope, data, countOnly = false) {
+export function genSgNodesXml(scope, data, countOnly = false, failure = "timeout") {
     const lines = [`<?xml version="1.0" encoding="UTF-8" ?>`, "<sgnodes>"];
     if (data === undefined) {
-        lines.push("\t<status>FAILED</status>", "\t<error>No active app or the app did not respond</error>");
+        lines.push("\t<status>FAILED</status>", `\t<error>${QUERY_ERRORS[failure]}</error>`);
     } else {
         const appInfo = getActiveApp() ?? currentApp;
         const header = xmlbuilder.create("header", { headless: true });

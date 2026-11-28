@@ -275,18 +275,30 @@ function writeLater(client, output) {
     return SUPPRESS_PROMPT;
 }
 
+/** Longest `chanperf -r` repeat: past 2^31 ms a timer fires every millisecond instead. */
+const CHANPERF_MAX_REPEAT_SECONDS = 3600;
+
 function handleChanperf(arg, client) {
     const match = /^-r\s+(\d+)$/.exec(arg);
-    if (arg && !match) {
+    if ((arg && !match) || Number(match?.[1]) > CHANPERF_MAX_REPEAT_SECONDS) {
         client.write("usage: chanperf [-r <repeat-seconds>]\r\n");
         return undefined;
     }
     stopChanperfRepeat();
     const seconds = match ? Number(match[1]) : 0;
     if (seconds > 0) {
+        let sampling = false;
         chanperfTimer = setInterval(async () => {
-            const perf = await sampleChanperf(CHANPERF_SAMPLE_SECONDS, window);
-            writeConsole(formatChanperf(perf, seconds));
+            if (sampling) {
+                return;
+            }
+            sampling = true;
+            try {
+                const perf = await sampleChanperf(CHANPERF_SAMPLE_SECONDS, window);
+                writeConsole(formatChanperf(perf, seconds));
+            } finally {
+                sampling = false;
+            }
         }, seconds * 1000);
         return undefined;
     }

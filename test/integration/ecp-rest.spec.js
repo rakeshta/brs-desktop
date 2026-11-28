@@ -148,13 +148,27 @@ describe("ECP REST API", () => {
             ipcMain.emit("currentApp", {}, undefined);
         });
 
-        it("reports FAILED when no app answers", async () => {
+        it("reports FAILED without asking the renderer when no app runs", async () => {
             win.sent.length = 0;
+            const response = await fetch(`${base}/query/app-ui`);
+            const body = await response.text();
+            expect(response.status).toBe(200);
+            expect(body).toContain("<status>FAILED</status>");
+            expect(body).toContain("<error>Channel not running</error>");
+            expect(body).not.toContain("<topscreen>");
+            expect(win.sentOn("requestAppUi")).toHaveLength(0);
+        });
+
+        it("answers 202 when the running app does not answer, as a busy device does", async () => {
+            win.sent.length = 0;
+            ipcMain.emit("currentApp", {}, { id: "a1b2c3", title: "Test App", path: "/fixtures/apps/dev.zip" });
             const response = fetch(`${base}/query/app-ui`);
             await answerAppUi(undefined);
-            const body = await (await response).text();
-            expect(body).toContain("<status>FAILED</status>");
-            expect(body).not.toContain("<topscreen>");
+            const reply = await response;
+            const body = await reply.text();
+            expect(reply.status).toBe(202);
+            expect(body).toContain("<error>Plugin RPC event timed out</error>");
+            ipcMain.emit("currentApp", {}, undefined);
         });
     });
 
@@ -260,6 +274,18 @@ describe("ECP REST API", () => {
             expect(await answerEngineData("sgNodes", { xml: "<Label />", count: 1 })).toBe("nodes:menu");
             body = await (await response).text();
             expect(body).toContain(`<Nodes node-count="1" />`);
+
+            win.sent.length = 0;
+            response = fetch(`${base}/query/sgnodes/nodes/main%20menu`);
+            expect(await answerEngineData("sgNodes", { xml: "", count: 0 })).toBe("nodes:main menu");
+            await response;
+        });
+
+        it("sgnodes rejects an unknown scope without asking the engine", async () => {
+            win.sent.length = 0;
+            const body = await fetch(`${base}/query/sgnodes/bogus`).then((r) => r.text());
+            expect(body).toContain("<error>Invalid argument</error>");
+            expect(win.sentOn("requestEngineData")).toHaveLength(0);
         });
     });
 

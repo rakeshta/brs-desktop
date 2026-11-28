@@ -203,9 +203,9 @@ export function setAspectRatio(changed = true) {
     const { width: modeWidth, height: modeHeight } = displayModeDims();
     const window = BrowserWindow.fromId(1);
     const aspectRatio = modeWidth / modeHeight;
-    let height = window.getBounds().height;
     const offset = displayChromeHeight();
     if (window) {
+        const height = window.getBounds().height;
         const availableHeight = Math.max(height - offset, 1);
         const targetWidth = Math.max(Math.round(availableHeight * aspectRatio), 1);
         const normalizedAspect = targetWidth / height;
@@ -245,8 +245,9 @@ async function measureDisplayChrome(win) {
         const top = await win.webContents.executeJavaScript(
             `(() => { const display = document.getElementById("display"); return display ? Math.round(display.getBoundingClientRect().top) : -1; })()`
         );
-        if (top > 0 && !win.isFullScreen()) {
+        if (top > 0 && top !== titleBarHeight && !win.isFullScreen()) {
             titleBarHeight = top;
+            setAspectRatio(false);
         }
     } catch (err) {
         // The page is reloading; keep the last measurement.
