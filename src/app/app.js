@@ -478,20 +478,13 @@ if (typeof brs.setStreamSocketProvider === "function") {
     brs.setStreamSocketProvider((command) => api.send("streamSocketCommand", command));
     api.receive("streamSocketEvent", (id, event) => brs.deliverStreamSocketEvent(id, event));
 }
-api.receive("requestMediaPlayer", function (requestId) {
-    // An engine without getMediaPlayerInfo answers like a closed player.
-    const info = typeof brs.getMediaPlayerInfo === "function" ? brs.getMediaPlayerInfo() : undefined;
-    api.send("mediaPlayer", { requestId, info });
-});
-api.receive("requestAppUi", async function (requestId) {
-    // An engine without requestAppUi answers like an app that did not respond.
-    const xml = typeof brs.requestAppUi === "function" ? await brs.requestAppUi() : undefined;
-    api.send("appUi", { requestId, xml });
-});
 api.receive("requestEngineData", async function (requestId, kind, arg) {
-    // The ECP debug queries (r2d2-bitmaps, app-object-counts, sgnodes, graphics-frame-rate) and the
-    // dev console's sgperf.
+    // The ECP queries (app-ui, media-player, r2d2-bitmaps, app-object-counts, sgnodes,
+    // graphics-frame-rate) and the dev console's sgperf. An engine without the method answers
+    // undefined: a closed player, or an app that did not respond.
     const requests = {
+        appUi: () => brs.requestAppUi?.(),
+        mediaPlayer: async () => brs.getMediaPlayerInfo?.(),
         bitmaps: () => brs.requestBitmaps?.(),
         frameRate: async () => brs.getFrameRate?.(),
         sgPerf: async () => brs.sgPerf?.(arg),

@@ -9,7 +9,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { app, createFakeWindow, __registerWindow, ipcMain } from "../mocks/electron.js";
 import { makeSharedObject, makeDeviceInfo, makeEngineDeviceInfo } from "../fixtures/sharedObject.js";
 import { getFreePort } from "../helpers/freePort.js";
-import { initECP, enableECP, disableECP, subscribeECP, unsubscribeECP } from "../../src/server/ecp";
+import { initECP, enableECP, disableECP, subscribeECP, unsubscribeECP, sampleChanperf } from "../../src/server/ecp";
 
 /**
  * The real ECP REST API, running in-process on an ephemeral port.
@@ -20,6 +20,15 @@ import { initECP, enableECP, disableECP, subscribeECP, unsubscribeECP } from "..
 describe("ECP REST API", () => {
     let win;
     let base;
+
+    /** Answers the next requestEngineData IPC the way the renderer does. */
+    async function answerEngineData(kind, data) {
+        await vi.waitFor(() => expect(win.sentOn("requestEngineData")).toHaveLength(1));
+        const [requestId, sentKind, arg] = win.sentOn("requestEngineData")[0].args;
+        expect(sentKind).toBe(kind);
+        ipcMain.emit("engineData", {}, { requestId, data });
+        return arg;
+    }
 
     beforeAll(async () => {
         globalThis.sharedObject = makeSharedObject(makeEngineDeviceInfo());
@@ -103,9 +112,7 @@ describe("ECP REST API", () => {
         it("serves the media player state the renderer reports", async () => {
             win.sent.length = 0;
             const response = fetch(`${base}/query/media-player`);
-            await vi.waitFor(() => expect(win.sentOn("requestMediaPlayer")).toHaveLength(1));
-            const [requestId] = win.sentOn("requestMediaPlayer")[0].args;
-            ipcMain.emit("mediaPlayer", {}, { requestId, info: { state: "play", error: false, position: 1500 } });
+            await answerEngineData("mediaPlayer", { state: "play", error: false, position: 1500 });
             const body = await (await response).text();
             expect(body).toContain('<player state="play" error="false">');
             expect(body).toContain("<position>1500 ms</position>");
@@ -127,18 +134,11 @@ describe("ECP REST API", () => {
     });
 
     describe("app-ui", () => {
-        /** Answers the next requestAppUi IPC the way the renderer does. */
-        async function answerAppUi(xml) {
-            await vi.waitFor(() => expect(win.sentOn("requestAppUi")).toHaveLength(1));
-            const [requestId] = win.sentOn("requestAppUi")[0].args;
-            ipcMain.emit("appUi", {}, { requestId, xml });
-        }
-
         it("wraps the scene the renderer serialized in the device envelope", async () => {
             win.sent.length = 0;
             ipcMain.emit("currentApp", {}, { id: "a1b2c3", title: "Test App", path: "/fixtures/apps/dev.zip" });
             const response = fetch(`${base}/query/app-ui`);
-            await answerAppUi(`<MainScene children="0" extends="Scene" focused="true" />`);
+            await answerEngineData("appUi", `<MainScene children="0" extends="Scene" focused="true" />`);
             const body = await (await response).text();
             expect(body).toContain("<status>OK</status>");
             expect(body).toContain('<plugin id="dev" name="Test App"/>');
@@ -156,14 +156,14 @@ describe("ECP REST API", () => {
             expect(body).toContain("<status>FAILED</status>");
             expect(body).toContain("<error>Channel not running</error>");
             expect(body).not.toContain("<topscreen>");
-            expect(win.sentOn("requestAppUi")).toHaveLength(0);
+            expect(win.sentOn("requestEngineData")).toHaveLength(0);
         });
 
         it("answers 202 when the running app does not answer, as a busy device does", async () => {
             win.sent.length = 0;
             ipcMain.emit("currentApp", {}, { id: "a1b2c3", title: "Test App", path: "/fixtures/apps/dev.zip" });
             const response = fetch(`${base}/query/app-ui`);
-            await answerAppUi(undefined);
+            await answerEngineData("appUi", undefined);
             const reply = await response;
             const body = await reply.text();
             expect(reply.status).toBe(202);
@@ -174,15 +174,6 @@ describe("ECP REST API", () => {
 
     describe("debug queries", () => {
         const runningApp = { id: "dev", title: "Test App", path: "/fixtures/apps/dev.zip", running: true };
-
-        /** Answers the next requestEngineData IPC of a kind the way the renderer does. */
-        async function answerEngineData(kind, data) {
-            await vi.waitFor(() => expect(win.sentOn("requestEngineData")).toHaveLength(1));
-            const [requestId, sentKind, arg] = win.sentOn("requestEngineData")[0].args;
-            expect(sentKind).toBe(kind);
-            ipcMain.emit("engineData", {}, { requestId, data });
-            return arg;
-        }
 
         beforeEach(() => {
             win.sent.length = 0;
@@ -229,6 +220,15 @@ describe("ECP REST API", () => {
             expect(body).toContain("<memory>");
             expect(body).not.toContain("<cpu-percent>");
             expect(body).not.toContain("<proc-stat>");
+        });
+
+        it("chanperf has no figures once the window is destroyed", async () => {
+            const destroyed = createFakeWindow(2);
+            destroyed.isDestroyed.mockReturnValue(true);
+            destroyed.webContents.getOSProcessId.mockImplementation(() => {
+                throw new TypeError("Object has been destroyed");
+            });
+            await expect(sampleChanperf(0, destroyed)).resolves.toBeUndefined();
         });
 
         it("r2d2-bitmaps lists the engine's textures", async () => {

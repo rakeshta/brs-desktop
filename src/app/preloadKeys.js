@@ -46,9 +46,7 @@ const SEND_CHANNELS = [
     "rtcSessionFailed",
     "rtcReady",
     "rendezvousEvents",
-    "appUi",
     "streamSocketCommand",
-    "mediaPlayer",
     "engineData",
 ];
 
@@ -90,9 +88,7 @@ const RECEIVE_CHANNELS = [
     "rtcSignal",
     "setRendezvousTracking",
     "requestRendezvousEvents",
-    "requestAppUi",
     "streamSocketEvent",
-    "requestMediaPlayer",
     "requestEngineData",
 ];
 

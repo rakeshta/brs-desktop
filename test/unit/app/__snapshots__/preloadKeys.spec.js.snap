@@ -32,9 +32,7 @@ exports[`IPC channel whitelists > matches their snapshots 1`] = `
   "rtcSessionFailed",
   "rtcReady",
   "rendezvousEvents",
-  "appUi",
   "streamSocketCommand",
-  "mediaPlayer",
   "engineData",
 ]
 `;
@@ -76,9 +74,7 @@ exports[`IPC channel whitelists > matches their snapshots 2`] = `
   "rtcSignal",
   "setRendezvousTracking",
   "requestRendezvousEvents",
-  "requestAppUi",
   "streamSocketEvent",
-  "requestMediaPlayer",
   "requestEngineData",
 ]
 `;

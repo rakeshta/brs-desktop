@@ -364,25 +364,12 @@ function sendActiveApp(req, res) {
 // The player state lives in the renderer, next to the video element. Automation polls this
 // endpoint in tight loops, so a renderer that doesn't answer falls back to "close" quickly.
 const MEDIA_PLAYER_TIMEOUT_MS = 1000;
-const pendingMediaPlayer = new Map();
-let mediaPlayerRequestId = 0;
 
-function sendMediaPlayer(req, res) {
-    const requestId = ++mediaPlayerRequestId;
-    const reply = (info) => {
-        clearTimeout(timeout);
-        pendingMediaPlayer.delete(requestId);
-        res.setHeader("content-type", "application/xml");
-        res.send(genMediaPlayer(false, info));
-    };
-    const timeout = setTimeout(() => reply(undefined), MEDIA_PLAYER_TIMEOUT_MS);
-    pendingMediaPlayer.set(requestId, reply);
-    window?.webContents.send("requestMediaPlayer", requestId);
+async function sendMediaPlayer(req, res) {
+    const info = await requestEngineData(window, "mediaPlayer", undefined, MEDIA_PLAYER_TIMEOUT_MS);
+    res.setHeader("content-type", "application/xml");
+    res.send(genMediaPlayer(false, info));
 }
-
-ipcMain.on("mediaPlayer", (_, data) => {
-    pendingMediaPlayer.get(data?.requestId)?.(data?.info);
-});
 
 function sendDeviceImage(req, res) {
     let image = fs.readFileSync(path.join(ASSET_BASE, "images", "device-image.png"));
@@ -506,31 +493,15 @@ ipcMain.on("rendezvousEvents", (_, data) => {
     }
 });
 
-// The renderer asks the engine for the scene, which the render thread serializes from its message
-// loop. Each request carries an id so concurrent queries each get their own answer.
-const APP_UI_TIMEOUT_MS = 3000;
-const pendingAppUi = new Map();
-let appUiRequestId = 0;
-
-function sendAppUi(req, res) {
+// The renderer asks the engine for the scene, which the render thread serializes from its message loop.
+async function sendAppUi(req, res) {
     if (!isAppRunning()) {
         sendQueryXml(res, genAppUiXml(undefined, "notRunning"));
         return;
     }
-    const requestId = ++appUiRequestId;
-    const reply = (sceneXml) => {
-        clearTimeout(timeout);
-        pendingAppUi.delete(requestId);
-        sendQueryXml(res, genAppUiXml(sceneXml, queryFailure()), sceneXml === undefined);
-    };
-    const timeout = setTimeout(() => reply(undefined), APP_UI_TIMEOUT_MS);
-    pendingAppUi.set(requestId, reply);
-    window?.webContents.send("requestAppUi", requestId);
+    const sceneXml = await requestEngineData(window, "appUi");
+    sendQueryXml(res, genAppUiXml(sceneXml, queryFailure()), sceneXml === undefined);
 }
-
-ipcMain.on("appUi", (_, data) => {
-    pendingAppUi.get(data?.requestId)?.(data?.xml);
-});
 
 /**
  * Asks the running app's engine for data only it has.
@@ -1016,7 +987,7 @@ export async function genChanperfXml(durationSeconds) {
  *   memory: {used: number, limit: number}}|undefined>} The figures, or undefined when no app runs
  */
 export async function sampleChanperf(durationSeconds, win = window) {
-    const pid = win?.webContents.getOSProcessId?.();
+    const pid = win && !win.isDestroyed?.() ? win.webContents.getOSProcessId?.() : undefined;
     const sample = () => app.getAppMetrics().find((metric) => metric.pid === pid);
     const start = isAppRunning() ? sample() : undefined;
     if (!start) {
