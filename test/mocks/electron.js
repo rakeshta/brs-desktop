@@ -313,6 +313,7 @@ export const session = {
             onErrorOccurred: vi.fn(),
         },
         clearCache: vi.fn(() => Promise.resolve()),
+        getUserAgent: vi.fn(() => "Mozilla/5.0"),
     },
 };
 

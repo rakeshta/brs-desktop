@@ -40,6 +40,15 @@ describe("buildCorsHeaders", () => {
         expect(result.responseHeaders["Access-Control-Allow-Headers"]).toEqual(["x-custom-header"]);
     });
 
+    it("allows the method a preflight asked for, and a fixed list otherwise", () => {
+        const asked = buildCorsHeaders(makeDetails({ method: "OPTIONS" }), { requestedMethod: "PROPFIND" });
+        expect(asked.responseHeaders["Access-Control-Allow-Methods"]).toEqual(["PROPFIND"]);
+        const { responseHeaders } = buildCorsHeaders(makeDetails());
+        expect(responseHeaders["Access-Control-Allow-Methods"]).toEqual([
+            "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
+        ]);
+    });
+
     it("does not force a status line on non-OPTIONS requests", () => {
         const result = buildCorsHeaders(makeDetails());
         expect(result.statusLine).toBeUndefined();
@@ -137,6 +146,17 @@ describe("enableCorsHeaders", () => {
             sent = r.requestHeaders;
         });
         expect(sent).toEqual({ "User-Agent": "Roku/DVP-16.0 (16.0.4.0806-CR)", Accept: "*/*" });
+    });
+
+    it("keeps a user agent the app set itself", () => {
+        webRequest.onBeforeSendHeaders.mockClear();
+        enableCorsHeaders(session.defaultSession, () => "Roku/DVP-16.0 (16.0.4.0806-CR)");
+        const onBeforeSendHeaders = webRequest.onBeforeSendHeaders.mock.calls[0][0];
+        let sent;
+        onBeforeSendHeaders({ id: 8, requestHeaders: { "User-Agent": "MyChannel/1.0" } }, (r) => {
+            sent = r.requestHeaders;
+        });
+        expect(sent).toEqual({ "User-Agent": "MyChannel/1.0" });
     });
 
     it("leaves the user agent alone without a device user agent", () => {

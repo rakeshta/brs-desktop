@@ -63,7 +63,9 @@ export function buildCorsHeaders(details, pending = {}) {
     // which origins a sideloaded channel's roUrlTransfer.EnableCookies() calls should still be
     // allowed to reach, which this app has never restricted for non-credentialed requests either.
     responseHeaders["Access-Control-Allow-Credentials"] = ["true"];
-    responseHeaders["Access-Control-Allow-Methods"] = ["GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS"];
+    responseHeaders["Access-Control-Allow-Methods"] = [
+        pending.requestedMethod || "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
+    ];
     responseHeaders["Access-Control-Allow-Headers"] = [pending.requestedHeaders || "*"];
     const response = { responseHeaders };
     // A cross-origin request with a non-simple header (e.g. roUrlTransfer's custom headers)
@@ -79,8 +81,8 @@ export function buildCorsHeaders(details, pending = {}) {
     return response;
 }
 
-// Request header casing isn't guaranteed, so this collects both values (Origin and
-// Access-Control-Request-Headers) in a single pass over the header names. Returns null for the
+// Request header casing isn't guaranteed, so this collects Origin and the preflight's
+// Access-Control-Request-Headers/-Method in a single pass over the header names. Returns null for the
 // common case (same-origin/non-preflight traffic, the majority of requests) so the caller has
 // nothing worth tracking for that request's id.
 function findOriginAndRequestedHeaders(requestHeaders) {
@@ -91,14 +93,21 @@ function findOriginAndRequestedHeaders(requestHeaders) {
             pending.origin = requestHeaders[key];
         } else if (lower === "access-control-request-headers") {
             pending.requestedHeaders = requestHeaders[key];
+        } else if (lower === "access-control-request-method") {
+            pending.requestedMethod = requestHeaders[key];
         }
     }
-    return pending.origin || pending.requestedHeaders ? pending : null;
+    return pending.origin || pending.requestedHeaders || pending.requestedMethod ? pending : null;
 }
 
-function setUserAgent(requestHeaders, userAgent) {
+// A user agent other than the browser's own was set by the app (roUrlTransfer.AddHeader), and on a
+// device the app's header wins.
+function setUserAgent(requestHeaders, userAgent, browserUserAgent) {
     for (const key of Object.keys(requestHeaders)) {
         if (key.toLowerCase() === "user-agent") {
+            if (browserUserAgent && requestHeaders[key] !== browserUserAgent) {
+                return;
+            }
             delete requestHeaders[key];
         }
     }
@@ -125,10 +134,11 @@ function removeOrigin(requestHeaders) {
  * use of these events through this function instead of registering a second listener.
  * @param {import("electron").Session} appSession - The session to instrument, typically session.defaultSession
  * @param {() => string} [getUserAgent] - The user agent of the simulated device. Every request on the
- *   session is sent with it, as a device does, since Chromium ignores the one roUrlTransfer sets.
+ *   session is sent with it, as a device does, unless the app set its own.
  */
 export function enableCorsHeaders(appSession, getUserAgent) {
     const pendingByRequestId = new Map();
+    const browserUserAgent = appSession.getUserAgent?.();
     appSession.webRequest.onBeforeSendHeaders((details, callback) => {
         const pending = findOriginAndRequestedHeaders(details.requestHeaders);
         if (pending) {
@@ -136,7 +146,7 @@ export function enableCorsHeaders(appSession, getUserAgent) {
         }
         const userAgent = getUserAgent?.();
         if (userAgent) {
-            setUserAgent(details.requestHeaders, userAgent);
+            setUserAgent(details.requestHeaders, userAgent, browserUserAgent);
         }
         if (details.resourceType === "webSocket") {
             removeOrigin(details.requestHeaders);
