@@ -151,6 +151,44 @@ describe("roStreamSocket provider", () => {
         expect(sender.events.find((event) => event.type === "data")).toBeUndefined();
     });
 
+    it("does not leave a listener behind when the listen is closed before it binds", async () => {
+        const port = await new Promise((resolve) => {
+            const probe = net.createServer().listen(0, "127.0.0.1", () => {
+                const { port: free } = probe.address();
+                probe.close(() => resolve(free));
+            });
+        });
+        sender = fakeSender();
+        handleStreamSocketCommand(sender, { streamSocketCommand: "listen", id: "early", seq: 1, port });
+        handleStreamSocketCommand(sender, { streamSocketCommand: "close", id: "early" });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(sender.events.find((event) => event.type === "ack" && event.ok)).toBeUndefined();
+        await new Promise((resolve, reject) => {
+            const probe = net.connect({ host: "127.0.0.1", port });
+            probe.once("connect", () => {
+                probe.destroy();
+                reject(new Error("still listening"));
+            });
+            probe.once("error", resolve);
+        });
+    });
+
+    it("fully closes a connection whose peer keeps its side open", async () => {
+        const port = await listenOnFreePort();
+        const client = net.connect({ host: "127.0.0.1", port, allowHalfOpen: true });
+        client.on("error", () => {});
+        const clientEnded = new Promise((resolve) => client.on("end", resolve));
+
+        const { connId } = await sender.next("accept");
+        handleStreamSocketCommand(sender, { streamSocketCommand: "close", id: "listener", connId });
+        await clientEnded;
+        client.write("late");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        client.destroy();
+        // Only half-closed, the connection would still read "late" and relay it to the renderer.
+        expect(sender.events.find((event) => event.type === "data")).toBeUndefined();
+    });
+
     it("stops listening when the owning renderer goes away", async () => {
         const port = await listenOnFreePort();
         closeAllStreamSockets(sender);
