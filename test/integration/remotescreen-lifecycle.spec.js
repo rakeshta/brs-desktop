@@ -195,7 +195,7 @@ describe("dropAllSessions", () => {
         expect(second.ws.readyState).toBe(WebSocket.CLOSED);
     });
 
-    it("re-enables background throttling after clearing all sessions", async () => {
+    it("leaves background throttling off after clearing all sessions", async () => {
         const viewer = await connectViewer();
         await waitForSend(win, "rtcViewerJoined");
 
@@ -205,8 +205,8 @@ describe("dropAllSessions", () => {
         await closed;
         open.delete(viewer.ws);
 
-        // The last call must restore throttling after the bulk teardown.
-        expect(win.webContents.setBackgroundThrottling).toHaveBeenCalledWith(true);
+        // Runs on every renderer reload, so it must not undo the window's throttling setting.
+        expect(win.webContents.setBackgroundThrottling).not.toHaveBeenCalled();
     });
 
     it("allows a fresh viewer to connect after a bulk teardown", async () => {

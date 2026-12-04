@@ -209,14 +209,13 @@ describe("Remote Screen signaling", () => {
         expect(left.at(-1).args[0]).toEqual({ sessionId: hello.sessionId });
     });
 
-    it("turns background throttling off while watched and back on when the last viewer goes", async () => {
-        // A minimized window stops painting, which freezes the stream on a stale frame; the
-        // service lifts the throttle only for as long as someone is actually watching.
+    it("leaves background throttling alone when viewers come and go", async () => {
+        // The window is created with throttling off for good (helpers/window.js); turning it back
+        // on when the last viewer leaves would slow a hidden simulator for the rest of the session.
         win.webContents.setBackgroundThrottling.mockClear();
         const { ws, hello } = await connectViewer();
-        expect(win.webContents.setBackgroundThrottling).toHaveBeenCalledWith(false);
         await closeViewer(ws, hello.sessionId);
-        expect(win.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(true);
+        expect(win.webContents.setBackgroundThrottling).not.toHaveBeenCalled();
     });
 
     it("refuses a viewer past the cap and says why", async () => {

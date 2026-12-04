@@ -168,33 +168,12 @@ function destroyRemoteSessions() {
 }
 
 /**
- * Turns Electron's background throttling on or off for the simulator window.
- *
- * Throttling is on by default, so when the window is minimized or fully occluded Chromium
- * throttles requestAnimationFrame and compositing to near zero -- exactly when someone is most
- * likely watching remotely. BrightScript execution is unaffected (the engine runs in a worker
- * over SharedArrayBuffer), but the paint stalls, so the mirror canvas stops updating and the
- * stream freezes on a stale frame.
- *
- * Scoped to this service rather than set once at window creation: it costs idle CPU on a
- * minimized window, and there is no reason to pay that for users who never enable streaming.
- * @param {boolean} enabled - True to allow throttling, false to keep painting when hidden
- */
-function setBackgroundThrottling(enabled) {
-    // Guarded because the setter arrived in Electron 12 and is absent from some test doubles.
-    window?.webContents?.setBackgroundThrottling?.(enabled);
-}
-
-/**
  * Forgets a session and tells the renderer to tear down its peer connection.
  * @param {string} sessionId - The session to drop
  */
 function dropSession(sessionId) {
     if (sessions.delete(sessionId)) {
         window?.webContents.send("rtcViewerLeft", { sessionId });
-        if (sessions.size === 0) {
-            setBackgroundThrottling(true);
-        }
     }
 }
 
@@ -208,7 +187,6 @@ export function dropAllSessions() {
         ws.close();
     }
     sessions.clear();
-    setBackgroundThrottling(true);
 }
 
 export function setRemoteScreenLocalOnly(value) {
@@ -295,8 +273,6 @@ function attachSignaling() {
             dropSession(sessionId);
         });
         ws.send(JSON.stringify({ type: "hello", sessionId }));
-        // Keep painting while someone is watching, even if the window is minimized.
-        setBackgroundThrottling(false);
         // The renderer owns the media track, so it is the offerer: telling it a viewer
         // arrived is what kicks off the exchange.
         window?.webContents.send("rtcViewerJoined", { sessionId });
